@@ -3186,3 +3186,8 @@ body.demo-frame a.back {
   .live-big { padding: 12px; }
   .live-res { grid-template-columns: 20px minmax(0, 1fr) 48px; }
 }
+
+/* Danh sách học sinh của lớp (giáo viên/admin) */
+.student-list { margin: 0; padding-left: 1.6em; max-height: 60vh; overflow-y: auto; }
+.student-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.student-list li:last-child { border-bottom: 0; }

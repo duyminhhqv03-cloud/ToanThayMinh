@@ -1952,7 +1952,9 @@
       fill(chipBar, filters.map(function (f) {
         return h('button', { type: 'button', role: 'tab', 'aria-selected': courseFilter === f[0] ? 'true' : 'false', class: 'seg-tab' + (courseFilter === f[0] ? ' active' : ''), onclick: function () { courseFilter = f[0]; drawFilters(); drawContent(); } },
           f[1], f[2] ? h('span', { class: 'seg-n' }, String(f[2])) : null);
-      }), h('a', { class: 'seg-tab', href: '#/sao/' + encodeURIComponent(c.id) }, icon('star', 'seg-ic'), 'Bảng sao'));
+      }), h('a', { class: 'seg-tab', href: '#/sao/' + encodeURIComponent(c.id) }, icon('star', 'seg-ic'), 'Bảng sao'),
+        edit && d.students ? h('button', { type: 'button', class: 'seg-tab', onclick: function () { studentListDialog(c, d.students); } },
+          icon('users', 'seg-ic'), 'Học sinh', h('span', { class: 'seg-n' }, String(d.students.length))) : null);
     }
 
     function drawContent() {
@@ -2019,6 +2021,23 @@
     drawBranches();
     drawFilters();
     drawContent();
+  }
+
+  /** Danh sách học sinh của lớp (chỉ giáo viên/admin của lớp – máy chủ chỉ gửi cho người sửa được lớp). */
+  function studentListDialog(c, list) {
+    var text = list.map(function (s, i) { return (i + 1) + '. ' + s.fullName; }).join('\n');
+    modal('Học sinh ' + c.name + ' · ' + c.grade + ' (' + list.length + ')',
+      list.length ? h('ol', { class: 'student-list' }, list.map(function (s) {
+        return h('li', null, h('b', null, s.fullName), ' ', h('span', { class: 'muted small' }, s.username));
+      })) : h('p', { class: 'muted' }, 'Lớp chưa có học sinh nào.'),
+      function (close) {
+        return [
+          list.length ? h('button', { class: 'btn btn-ghost', onclick: function () {
+            copy(text, 'Đã sao chép danh sách.');
+          } }, 'Sao chép') : null,
+          h('button', { class: 'btn', onclick: close }, 'Đóng')
+        ];
+      }, { noFocus: true });
   }
 
   /** Lớp học trực tiếp: giáo viên của lớp → màn điều khiển; học sinh → màn vào lớp. */
