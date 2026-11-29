@@ -552,6 +552,9 @@ code { background: var(--bg-alt); border: 1px solid var(--line); border-radius: 
 .q-card .q-text { font-size: 17.5px; margin: 6px 0 14px; }
 .q-card textarea { margin-bottom: 8px; }
 .photo-hint { margin: 6px 0 4px; }
+.draft-line { margin: 8px 0 0; text-align: right; }
+.draft-status.ok { color: var(--brand-dark); }
+.draft-status.err { color: #c2410c; }
 .photo-picker .file-grid { margin: 10px 0 0; }
 .drop-actions.start { justify-content: flex-start; margin: 0; }
 .essay-answer { background: #fbfcfb; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 8px 0; }

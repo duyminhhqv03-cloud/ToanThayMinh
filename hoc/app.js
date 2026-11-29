@@ -52,10 +52,18 @@
 
   window.addEventListener('beforeunload', function (e) {
     if (feeSync.dirty()) feeSync.flush();
-    if ((leaveGuard && leaveGuard.isDirty && leaveGuard.isDirty()) || feeSync.dirty()) {
+    if (leaveGuard && leaveGuard.onHide) leaveGuard.onHide();
+    // unloadDirty (nếu có): chỉ hỏi khi còn phần chưa lưu lên máy chủ (vd. bài đã lưu nháp thì không hỏi).
+    var dirtyFn = leaveGuard && (leaveGuard.unloadDirty || leaveGuard.isDirty);
+    if ((dirtyFn && dirtyFn()) || feeSync.dirty()) {
       e.preventDefault();
       e.returnValue = '';
     }
+  });
+
+  // Ẩn trang (chuyển ứng dụng, khóa máy, đóng tab trên điện thoại): gửi nhanh nháp bài đang làm.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden' && leaveGuard && leaveGuard.onHide) leaveGuard.onHide();
   });
 
   /** Nháp bài làm trong máy (theo từng tài khoản), giữ tối đa 3 ngày. */
@@ -724,6 +732,17 @@
     });
   }
 
+  /** Gửi nhanh khi đóng tab / ẩn trang: fetch keepalive, không chờ kết quả (giới hạn ~64 KB, không gửi ảnh). */
+  function apiBeacon(action, params) {
+    if (!API || !token) return false;
+    var body = JSON.stringify(Object.assign({ action: action, token: token }, params || {}));
+    if (body.length > 60000) return false;
+    try {
+      fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body }).catch(function () {});
+      return true;
+    } catch (e) { return false; }
+  }
+
   function setSession(t, user) {
     var sameUser = !!(t && me && user && me.username === user.username);
     token = t;
@@ -787,7 +806,7 @@
 
   // Các thao tác chỉ đọc; thao tác khác (nộp, chấm, sửa…) xong thì quên dữ liệu trang bài tập/luyện tập đã nhớ.
   var READ_ACTIONS = { me: 1, courses: 1, course: 1, todo: 1, home: 1, docs: 1, file: 1, qimage: 1, assignment: 1, assignmentFile: 1,
-    submissionFile: 1, quiz: 1, attempt: 1, aiStyle: 1, starBoard: 1, starDetail: 1, myAvatar: 1, duelInfo: 1, duelDetail: 1,
+    submissionFile: 1, getDraft: 1, saveDraft: 1, draftFile: 1, quiz: 1, attempt: 1, aiStyle: 1, starBoard: 1, starDetail: 1, myAvatar: 1, duelInfo: 1, duelDetail: 1,
     catalog: 1, freeDocs: 1, freeFile: 1, feeBoard: 1, users: 1 };
   function forgetItemViews() {
     Object.keys(viewCache).forEach(function (k) { if (/^(bai|quiz):/.test(k)) delete viewCache[k]; });
@@ -3819,7 +3838,18 @@
       fill(box, h('div', { class: 'panel muted' }, 'Chỉ học sinh của khóa này mới nộp bài được.'));
       return;
     }
-    if (!s) return fill(box, hasQ ? questionForm(d, null) : submitForm(d, null));
+    if (!s) {
+      // Chưa nộp: hỏi máy chủ bản nháp (làm dở trên máy khác vẫn mở được) rồi mới vẽ bài.
+      var drawForm = function (sd) { fill(box, hasQ ? questionForm(d, null, sd) : submitForm(d, null, sd)); };
+      if (Object.prototype.hasOwnProperty.call(serverDrafts, a.id)) return drawForm(serverDrafts[a.id]);
+      fill(box, loading('Đang mở bài em làm dở…'));
+      var seq = routeSeq;
+      api('getDraft', { assignmentId: a.id }).then(function (r) {
+        serverDrafts[a.id] = r.draft || null;
+        return r.draft || null;
+      }, function () { return null; }).then(function (sd) { if (seq === routeSeq) drawForm(sd); });
+      return;
+    }
 
     var graded = s.status === 'returned';
     var reopened = s.status === 'reopened';
@@ -3965,18 +3995,173 @@
       });
       fill(grid, tiles);
       grid.hidden = !tiles.length;
-      if (onChange) onChange();
+      if (onChange && ready) onChange();
     }
+    var ready = false;
     draw();
-    return h('div', { class: 'photo-picker' },
+    ready = true;
+    var el = h('div', { class: 'photo-picker' },
       h('div', { class: 'drop-actions start' },
         h('button', { type: 'button', class: 'btn btn-sm', onclick: function () { cam.click(); } }, '📷 Chụp ảnh'),
         h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: function () { pick.click(); } }, 'Chọn ảnh / file')),
       grid, pick, cam);
+    // Vẽ lại sau khi ảnh đã lưu lên máy chủ: không tính là em vừa sửa bài.
+    el.redraw = function () { ready = false; draw(); ready = true; };
+    return el;
+  }
+
+  /* —— Nháp trên máy chủ (bài chưa nộp): đổi máy vẫn làm tiếp được —— */
+
+  var serverDrafts = {}; // id bài → bản nháp máy chủ đã tải trong lần mở trang này (null = chưa có)
+  var DRAFT_IDLE = 15000; // tự lưu sau 15 giây ngừng sửa…
+  var DRAFT_MAX = 60000;  // …hoặc tối đa 60 giây khi sửa liên tục
+
+  function draftFileKey(f) { return 'draft:' + f.aid + ':' + f.id; }
+  function markDraftFiles(aid, files) {
+    return (files || []).map(function (f) { var c = Object.assign({}, f); c.draft = true; c.aid = aid; return c; });
+  }
+  function fmtSavedAt(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    var t = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? t + ' hôm nay' : fmtDateTime(iso);
+  }
+
+  /**
+   * Lưu nháp lên máy chủ: nút "Lưu nháp", tự lưu khi ngừng sửa, lưu khi chuyển trang, gửi nhanh (không kèm ảnh)
+   * khi ẩn trang / đóng tab. getData() → { answers, text }. onFiles(): vẽ lại ô ảnh sau khi ảnh mới đã lên máy chủ.
+   */
+  function draftSaver(a, state, getData, onFiles, savedAt) {
+    var statusEl = h('span', { class: 'muted small draft-status', role: 'status' });
+    var dirty = false;
+    var timer = null;
+    var firstChange = 0;
+    var inflight = null;
+    var stopped = false;   // đã nộp / rời trang
+    var autoOff = false;   // máy chủ từ chối (bài đã nộp, tài khoản demo, máy chủ cũ): thôi tự lưu
+    var lastAt = savedAt || '';
+    function show(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = 'muted small draft-status' + (cls ? ' ' + cls : '');
+    }
+    function savedText() { return lastAt ? 'Đã lưu nháp lúc ' + fmtSavedAt(lastAt) : ''; }
+    show(savedText());
+
+    function change() {
+      dirty = true;
+      if (stopped) return;
+      if (!firstChange) firstChange = Date.now();
+      if (!inflight) show(lastAt ? savedText() + ' · có thay đổi chưa lưu' : 'Chưa lưu nháp');
+      if (autoOff) return;
+      clearTimeout(timer);
+      var wait = Math.max(500, Math.min(DRAFT_IDLE, firstChange + DRAFT_MAX - Date.now()));
+      timer = setTimeout(function () {
+        timer = null;
+        // Trang đã đổi (đăng xuất, sang trang khác) thì thôi.
+        if (!document.body.contains(statusEl)) { stopped = true; return; }
+        save(false);
+      }, wait);
+    }
+
+    function save(manual, btn) {
+      clearTimeout(timer);
+      timer = null;
+      if (inflight) return inflight.then(function () { return save(manual, btn); });
+      if (!manual && (stopped || (!dirty && !state.picked.length))) return Promise.resolve();
+      var picked = state.picked.slice();
+      var keptIds = state.kept.map(function (f) { return f.id; });
+      var data = getData();
+      dirty = false;
+      firstChange = 0;
+      if (btn) busy(btn, true, 'Đang lưu…');
+      show(picked.length ? 'Đang lưu nháp và ảnh…' : 'Đang lưu nháp…');
+      var blobs = [];
+      inflight = Promise.all(picked.map(function (p) { return compressImage(p.file); })).then(function (files) {
+        blobs = files;
+        var size = files.reduce(function (n, f) { return n + f.size; }, 0);
+        if (size > MAX_BYTES) throw new Error('Tổng dung lượng ảnh quá lớn (' + fmtSize(size) + ', tối đa 20 MB). Hãy bớt ảnh.');
+        return Promise.all(files.map(function (f, i) {
+          return readBase64(f).then(function (b64) { return { name: f.name, mimeType: f.type || 'application/octet-stream', data: b64, q: picked[i].q }; });
+        }));
+      }).then(function (files) {
+        return api('saveDraft', { assignmentId: a.id, answers: data.answers, text: data.text, keepFileIds: keptIds, files: files });
+      }).then(function (r) {
+        inflight = null;
+        if (btn) busy(btn, false);
+        var sd = r.draft;
+        lastAt = sd.savedAt;
+        serverDrafts[a.id] = sd;
+        var fresh = markDraftFiles(a.id, sd.files);
+        // Ảnh cũ: giữ những ảnh em chưa bỏ trong lúc đang lưu. Ảnh mới (cuối danh sách, đúng thứ tự gửi) → thành ảnh đã lưu.
+        var nowIds = state.kept.map(function (f) { return f.id; });
+        var kept = fresh.filter(function (f) { return keptIds.indexOf(f.id) >= 0 && nowIds.indexOf(f.id) >= 0; });
+        if (kept.length < nowIds.length) dirty = true;
+        fresh.filter(function (f) { return keptIds.indexOf(f.id) < 0; }).forEach(function (f, i) {
+          var p = picked[i];
+          var k = p ? state.picked.indexOf(p) : -1;
+          if (k < 0) { dirty = true; return; } // em đã bỏ ảnh này trong lúc lưu → lần lưu sau sẽ xóa
+          state.picked.splice(k, 1);
+          if (p.url) URL.revokeObjectURL(p.url);
+          // Đã có ảnh trong máy: dùng luôn để xem, không tải lại từ máy chủ.
+          if (blobs[i]) blobCache[draftFileKey(f)] = Promise.resolve({ name: f.name, blob: blobs[i] });
+          kept.push(f);
+        });
+        state.kept = kept;
+        if (picked.length && onFiles) onFiles();
+        show(savedText(), 'ok');
+        if (manual) toast('Đã lưu nháp. Lần sau mở bài (cả trên máy khác) em làm tiếp được.', 'success');
+        if (dirty || state.picked.length) change();
+      }, function (e) {
+        inflight = null;
+        if (btn) busy(btn, false);
+        dirty = true;
+        if (e.oldServer || e.code === 403 || e.code === 409 || e.code === 400 || /demo/i.test(e.message)) autoOff = true;
+        show('Chưa lưu được nháp lên máy chủ: ' + e.message + ' Phần chữ em đã làm vẫn giữ trên máy này.', 'err');
+        if (manual) toast(e.message, 'error');
+      });
+      return inflight;
+    }
+
+    return {
+      el: statusEl,
+      change: change,
+      save: save,
+      /** Còn phần chưa lên máy chủ (để hỏi khi đóng tab). */
+      pending: function () { return !autoOff && (dirty || !!inflight || state.picked.length > 0); },
+      /** Chờ lần lưu đang chạy xong rồi dừng tự lưu (trước khi nộp bài). */
+      stop: function () { stopped = true; clearTimeout(timer); timer = null; return inflight || Promise.resolve(); },
+      resume: function () { stopped = false; if (dirty || state.picked.length) change(); },
+      /** Rời trang trong web: lưu nốt (chạy ngầm) rồi dừng. */
+      leave: function () {
+        if (stopped) return;
+        if (!autoOff && (dirty || state.picked.length)) save(false);
+        stopped = true;
+      },
+      /** Ẩn trang / đóng tab: gửi nhanh phần chữ (ảnh mới phải đợi lần lưu thường). */
+      beacon: function () {
+        if (stopped || autoOff || !dirty || inflight) return;
+        var data = getData();
+        if (apiBeacon('saveDraft', { assignmentId: a.id, answers: data.answers, text: data.text, keepFileIds: state.kept.map(function (f) { return f.id; }), files: [] })) {
+          dirty = false;
+          lastAt = new Date().toISOString();
+          show(savedText());
+        }
+      }
+    };
+  }
+
+  /** Cảnh báo rời trang khi có lưu nháp máy chủ: không hỏi khi chuyển trang trong web (đã tự lưu), chỉ hỏi khi đóng tab mà còn phần chưa lưu. */
+  function draftLeaveGuard(saver, busyFn) {
+    var g = function () { return true; };
+    g.isDirty = busyFn;               // đang làm bài → không vẽ lại trang khi dữ liệu mới về
+    g.unloadDirty = saver.pending;
+    g.onLeave = saver.leave;
+    g.onHide = saver.beacon;
+    leaveGuard = g;
   }
 
   /** Gửi bài: nén ảnh, đọc base64, gửi kèm số câu. */
-  function sendSubmission(a, state, extra, btn) {
+  function sendSubmission(a, state, extra, btn, onFail) {
     busy(btn, true, state.picked.length ? 'Đang chuẩn bị ảnh…' : 'Đang nộp…');
     return Promise.all(state.picked.map(function (p) { return compressImage(p.file); })).then(function (files) {
       var size = files.reduce(function (n, f) { return n + f.size; }, 0);
@@ -3990,14 +4175,15 @@
     }).then(function () {
       leaveGuard = null;
       draft.clear('a:' + a.id);
+      delete serverDrafts[a.id];
       state.picked.forEach(function (p) { if (p.url) URL.revokeObjectURL(p.url); });
       toast('Đã nộp bài!', 'success');
       renderAssignment(a.id);
-    }, function (e) { busy(btn, false); toast(e.message, 'error'); });
+    }, function (e) { busy(btn, false); toast(e.message, 'error'); if (onFail) onFail(); });
   }
 
   /** Bài tập có câu hỏi: làm trắc nghiệm / trả lời ngắn trên máy, tự luận gõ hoặc chụp ảnh từng câu. */
-  function questionForm(d, s) {
+  function questionForm(d, s, sd) {
     var a = d.assignment;
     var qs = d.questions;
     var hasEssay = qs.some(function (x) { return x.type === 'essay'; });
@@ -4012,10 +4198,15 @@
       }
       return null;
     });
-    var state = { kept: s ? s.files.slice() : [], picked: [] };
+    var state = { kept: s ? s.files.slice() : sd ? markDraftFiles(a.id, sd.files) : [], picked: [] };
     // Nháp trong máy: tải lại trang / lỡ đóng tab vẫn giữ được phần đã gõ (ảnh thì phải chọn lại).
+    // Nháp máy chủ (chỉ khi chưa nộp): dùng bản mới hơn giữa máy chủ và máy này.
     var dkey = 'a:' + a.id;
     var saved = draft.load(dkey);
+    var sdAt = sd && sd.savedAt ? new Date(sd.savedAt).getTime() : 0;
+    var useServer = !!sd && (!saved || sdAt >= (saved.at || 0));
+    var localNewer = !!sd && !useServer;
+    if (useServer) saved = { answers: sd.answers, note: sd.text };
     var touched = restoreAnswers(answers, saved);
     qs.forEach(function (x, i) {
       if (x.type === 'col') {
@@ -4029,10 +4220,13 @@
       }
     });
     var note;
+    var saver = null;
     function saveDraft() {
       touched = true;
       draft.save(dkey, { answers: answers, note: note ? note.value : '' });
+      if (saver) saver.change();
     }
+    var pickers = [];
     var progress = h('span', { class: 'muted small' });
     function done() { return answers.filter(function (v, i) { return qs[i].type !== 'essay' ? isAnswered(qs[i], v) : true; }).length; }
     function drawProgress() {
@@ -4081,7 +4275,9 @@
         var ta = h('textarea', { rows: '4', maxlength: '5000', placeholder: 'Gõ lời giải (không bắt buộc nếu em chụp ảnh bài làm bên dưới)' });
         ta.value = answers[i] || '';
         ta.addEventListener('input', function () { answers[i] = ta.value; saveDraft(); });
-        body = [ta, symbolKeys(ta), h('p', { class: 'muted small photo-hint' }, 'Ảnh lời giải câu ' + (i + 1) + ':'), photoPicker(s, i, state)];
+        var pk = photoPicker(s, i, state, saveDraft);
+        pickers.push(pk);
+        body = [ta, symbolKeys(ta), h('p', { class: 'muted small photo-hint' }, 'Ảnh lời giải câu ' + (i + 1) + ':'), pk];
       }
       return h('div', { class: 'panel q-card' },
         h('div', { class: 'review-head' },
@@ -4095,18 +4291,35 @@
     note = h('textarea', { rows: '2', maxlength: '5000', placeholder: 'Lời nhắn cho giáo viên (không bắt buộc)' });
     note.value = touched && typeof saved.note === 'string' ? saved.note : s ? s.text : '';
     note.addEventListener('input', saveDraft);
-    if (touched) setTimeout(function () { toast('Đã khôi phục bài em đang làm dở trên máy này.' + (hasEssay ? ' Ảnh chụp chưa nộp cần chọn lại.' : ''), 'success'); }, 0);
+    // Chưa nộp lần nào → lưu nháp lên máy chủ (nút Lưu nháp + tự lưu). Đang sửa bài đã nộp thì chỉ giữ nháp trên máy này.
+    if (!s) {
+      saver = draftSaver(a, state, function () { return { answers: answers, text: note.value }; },
+        function () { pickers.forEach(function (pk) { pk.redraw(); }); }, sd ? sd.savedAt : '');
+      if (localNewer) saver.change(); // máy này có phần làm mới hơn bản trên máy chủ → lưu lên
+    }
+    if (useServer && touched) setTimeout(function () { toast('Đã mở bài em lưu nháp lúc ' + fmtSavedAt(sd.savedAt) + '. Em làm tiếp rồi bấm Nộp bài nhé.', 'success'); }, 0);
+    else if (touched) setTimeout(function () { toast('Đã khôi phục bài em đang làm dở trên máy này.' + (hasEssay && !saver ? ' Ảnh chụp chưa nộp cần chọn lại.' : ''), 'success'); }, 0);
     var btn = h('button', { class: 'btn btn-lg' }, s ? 'Nộp lại bài' : 'Nộp bài');
+    var draftBtn = saver ? h('button', { class: 'btn btn-ghost', onclick: function () { saver.save(true, draftBtn); } }, 'Lưu nháp') : null;
     btn.addEventListener('click', function () {
       var missing = qs.filter(function (x, i) { return x.type !== 'essay' && !isAnswered(x, answers[i]); }).length;
-      var go2 = function () { sendSubmission(a, state, { answers: answers, text: note.value.trim() }, btn); };
+      var go2 = function () {
+        if (!saver) return sendSubmission(a, state, { answers: answers, text: note.value.trim() }, btn);
+        busy(btn, true, 'Đang nộp…');
+        // Chờ lần lưu nháp đang chạy xong (để biết ảnh nào đã lên máy chủ), rồi mới nộp.
+        saver.stop().then(function () {
+          busy(btn, false);
+          sendSubmission(a, state, { answers: answers, text: note.value.trim() }, btn, saver.resume);
+        });
+      };
       if (missing) {
         modal('Nộp bài?', h('p', null, 'Em còn ' + missing + ' câu trắc nghiệm / máy chấm chưa trả lời. Vẫn nộp bài chứ?'), function (close) {
           return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Làm tiếp'), h('button', { class: 'btn', onclick: function () { close(); go2(); } }, 'Nộp bài')];
         });
       } else go2();
     });
-    setLeaveGuard(function () { return touched || state.picked.length > 0; }, 'Em chưa nộp bài. Phần đã làm vẫn được lưu nháp trên máy này. Rời trang?');
+    if (saver) draftLeaveGuard(saver, function () { return touched || state.picked.length > 0; });
+    else setLeaveGuard(function () { return touched || state.picked.length > 0; }, 'Em chưa nộp bài. Phần đã làm vẫn được lưu nháp trên máy này. Rời trang?');
     drawProgress();
     void done;
 
@@ -4114,19 +4327,23 @@
       h('div', { class: 'panel mode-note' },
         h('strong', null, s ? 'Sửa bài nộp' : 'Làm bài'), ' · ',
         'Trắc nghiệm, điền khuyết và trả lời ngắn làm ngay trên máy' + (hasEssay ? '; câu tự luận gõ lời giải hoặc chụp ảnh riêng cho từng câu.' : '.') +
-          ' Điểm hiện sau khi thầy cô chốt; trước khi chốt em được sửa và nộp lại' + (a.dueAt ? ' (sau hạn nộp thì ghi là nộp muộn).' : '.'),
+          ' Điểm hiện sau khi thầy cô chốt; trước khi chốt em được sửa và nộp lại' + (a.dueAt ? ' (sau hạn nộp thì ghi là nộp muộn).' : '.') +
+          (saver ? ' Làm dở thì bấm Lưu nháp (bài cũng tự lưu khi em ngừng sửa); lần sau mở lại, kể cả trên máy khác, em làm tiếp được. Bài chỉ tính là đã nộp khi em bấm Nộp bài.' : ''),
         a.file ? [h('br'), 'Có thể bấm ', h('strong', null, 'Xem'), ' ở file đề phía trên để xem đề gốc (hình vẽ, bảng…).'] : null),
       cards,
       h('div', { class: 'panel' },
         field('Lời nhắn', note),
+        saver ? h('p', { class: 'draft-line' }, saver.el) : null,
         h('div', { class: 'actions-end' }, progress, h('span', { class: 'spacer' }),
           s ? h('button', { class: 'btn btn-ghost', onclick: function () { leaveGuard = null; draft.clear(dkey); renderAssignment(a.id); } }, 'Hủy') : null,
-          btn)));
+          draftBtn, btn)));
   }
 
   function submissionFileTile(s, f) {
-    var key = 'sub:' + s.id + ':' + f.id;
-    var fetcher = function () { return api('submissionFile', { submissionId: s.id, fileId: f.id }); };
+    // Ảnh trong bản nháp (chưa nộp): xin máy chủ theo bài tập, chỉ chính học sinh đó xem được.
+    var key = f.draft ? draftFileKey(f) : 'sub:' + s.id + ':' + f.id;
+    var fetcher = f.draft ? function () { return api('draftFile', { assignmentId: f.aid, fileId: f.id }); }
+      : function () { return api('submissionFile', { submissionId: s.id, fileId: f.id }); };
     var isImg = /^image\//.test(f.mimeType);
     var thumb = h('button', { class: 'tile-thumb', 'aria-label': 'Xem ' + f.name, onclick: function () { openViewer(f.name, key, fetcher); } });
     if (isImg) {
@@ -4144,12 +4361,17 @@
   }
 
   /** Bài tập không có câu hỏi: chụp ảnh / chọn file cả bài + lời nhắn. */
-  function submitForm(d, s) {
+  function submitForm(d, s, sd) {
     var a = d.assignment;
-    var state = { kept: s ? s.files.slice() : [], picked: [] };
+    var state = { kept: s ? s.files.slice() : sd ? markDraftFiles(a.id, sd.files) : [], picked: [] };
     var note = h('textarea', { rows: '3', maxlength: '5000', placeholder: 'Lời nhắn cho giáo viên hoặc câu trả lời ngắn (không bắt buộc)' });
-    note.value = s ? s.text : '';
-    var picker = photoPicker(s, null, state);
+    note.value = s ? s.text : sd ? sd.text : '';
+    var picker;
+    var saver = s ? null : draftSaver(a, state, function () { return { answers: null, text: note.value }; },
+      function () { picker.redraw(); }, sd ? sd.savedAt : '');
+    if (saver) note.addEventListener('input', saver.change);
+    picker = photoPicker(s, null, state, saver ? saver.change : null);
+    if (sd) setTimeout(function () { toast('Đã mở bài em lưu nháp lúc ' + fmtSavedAt(sd.savedAt) + '.', 'success'); }, 0);
     var drop = h('div', { class: 'dropzone' },
       h('div', { class: 'drop-icon' }, '📷'),
       h('p', null, h('strong', null, 'Chụp ảnh bài làm'), ' hoặc chọn ảnh / file PDF'),
@@ -4165,18 +4387,27 @@
     var btn = h('button', { class: 'btn btn-lg' }, s ? 'Nộp lại bài' : 'Nộp bài');
     btn.addEventListener('click', function () {
       if (!state.kept.length && !state.picked.length && !note.value.trim()) return toast('Hãy chụp ảnh / chọn file bài làm hoặc viết câu trả lời.', 'error');
-      sendSubmission(a, state, { text: note.value.trim() }, btn);
+      if (!saver) return sendSubmission(a, state, { text: note.value.trim() }, btn);
+      busy(btn, true, 'Đang nộp…');
+      saver.stop().then(function () {
+        busy(btn, false);
+        sendSubmission(a, state, { text: note.value.trim() }, btn, saver.resume);
+      });
     });
     var note0 = note.value;
-    setLeaveGuard(function () { return state.picked.length > 0 || note.value !== note0; }, 'Em chưa nộp bài. Rời trang này?');
+    var draftBtn = saver ? h('button', { class: 'btn btn-ghost', onclick: function () { saver.save(true, draftBtn); } }, 'Lưu nháp') : null;
+    var dirtyFn = function () { return state.picked.length > 0 || note.value !== note0; };
+    if (saver) draftLeaveGuard(saver, dirtyFn);
+    else setLeaveGuard(dirtyFn, 'Em chưa nộp bài. Rời trang này?');
 
     return h('div', { class: 'panel submit-panel' },
       h('h2', null, s ? 'Sửa bài nộp' : 'Nộp bài'),
       drop,
       field('Lời nhắn', note),
+      saver ? h('p', { class: 'draft-line' }, saver.el) : null,
       h('div', { class: 'actions-end' },
         s ? h('button', { class: 'btn btn-ghost', onclick: function () { leaveGuard = null; renderAssignment(a.id); } }, 'Hủy') : null,
-        btn));
+        draftBtn, btn));
   }
 
   /* —— Giáo viên: danh sách nộp & chấm bài —— */
