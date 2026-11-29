@@ -7053,6 +7053,7 @@
     qImageEl: qImageEl,
     copy: copy,
     fmtScore: fmtScore,
+    fmtDateTime: fmtDateTime,
     mathNodes: mathNodes,
     qNodes: qNodes,
     fracHint: fracHint,

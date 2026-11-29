@@ -520,7 +520,8 @@
               if (formDirty && !confirm('Bài đấu đang soạn chưa được lưu. Bỏ nội dung này?')) return;
               formDirty = false;
               drawAddForm(cd, formBox);
-            } }, '+ Thêm bài đấu'))),
+            } }, '+ Thêm bài đấu'),
+            h('button', { type: 'button', class: 'btn btn-ghost', onclick: function () { showMatchHistory(cd, null); } }, '📜 Lịch sử trận đấu'))),
         formBox,
         quizzes.length
           ? h('div', { class: 'game-hub-list' }, quizzes.map(function (x) { return quizRow(x, cd); }))
@@ -556,6 +557,7 @@
           h('button', { class: 'btn btn-sm btn-ghost', onclick: function () { T.go('#/soan-de/' + encodeURIComponent(cd.course.id) + '/' + x.id); } }, 'Sửa'),
           !(window.TTMDemo && window.TTMDemo.isDemo()) ? h('button', { class: 'btn btn-sm btn-ghost', onclick: function () { T.go('#/dau-demo/' + encodeURIComponent(x.id)); } }, '👀 Xem thử như học sinh') : null,
           h('button', { class: 'btn btn-sm', onclick: function () { T.go('#/dau-host/' + encodeURIComponent(x.id)); } }, '🎮 Mở phòng'),
+          h('button', { class: 'btn btn-sm btn-ghost', onclick: function () { showMatchHistory(cd, x); } }, '📜 Lịch sử'),
           h('button', { class: 'btn btn-sm btn-ghost danger-text', onclick: function () {
             if (formDirty && !confirm('Bài đấu đang soạn chưa được lưu. Bỏ nội dung này?')) return;
             T.confirmBox('Xóa bài đấu?', 'Xóa "' + x.title + '" cùng kết quả luyện tập của học sinh ở bài này. Không thể hoàn tác.', 'Xóa', function () {
@@ -568,6 +570,52 @@
               });
             });
           } }, 'Xóa')));
+    }
+
+    /** Lịch sử các trận đã đấu (trang TranDau): cả lớp, hoặc chỉ một bài (quiz). Bấm từng trận để xem bảng xếp hạng. */
+    function showMatchHistory(cd, quiz) {
+      var body = h('div', { class: 'match-history' }, T.loading('Đang tải lịch sử trận đấu…'));
+      T.modal(quiz ? 'Lịch sử: ' + quiz.title : 'Lịch sử trận đấu · ' + cd.course.name, body, null, { wide: true });
+      T.api('matchHistory', { courseId: cd.course.id, quizId: quiz ? quiz.id : '' }).then(function (d) {
+        var list = d.matches || [];
+        if (!list.length) {
+          T.fill(body, h('p', { class: 'muted' }, quiz
+            ? 'Bài này chưa có trận nào được lưu. Kết quả chỉ được lưu khi trận chạy đến màn hình kết thúc (không tính Xem thử).'
+            : 'Lớp này chưa có trận nào được lưu.'));
+          return;
+        }
+        T.fill(body,
+          h('p', { class: 'muted small' }, list.length + ' trận · mới nhất ở trên. Bấm vào một trận để xem bảng xếp hạng.'),
+          list.map(function (m, i) { return matchItem(m, !quiz, i === 0); }));
+      }).catch(function (err) {
+        T.fill(body, h('p', { class: 'err' }, err.message || 'Không tải được lịch sử trận đấu.'));
+      });
+    }
+
+    function matchItem(m, showTitle, open) {
+      var res = m.results || [];
+      var top = res.filter(function (r) { return r.rank === 1; }).map(function (r) { return r.fullName || r.username; });
+      var det = h('details', { class: 'panel match-item' },
+        h('summary', null,
+          h('strong', null, T.fmtDateTime(m.playedAt)),
+          showTitle ? h('span', null, ' · ' + (m.quizTitle || '(bài đã xóa)')) : null,
+          h('span', { class: 'muted small' }, ' · ' + m.playerCount + ' người chơi · ' + m.questionCount + ' câu' +
+            (top.length ? ' · 🥇 ' + top.join(', ') : ''))),
+        res.length ? h('div', { class: 'table-wrap' },
+          h('table', { class: 'table' },
+            h('thead', null, h('tr', null,
+              h('th', null, 'Hạng'), h('th', null, 'Học sinh'), h('th', null, 'Số câu đúng'), h('th', null, 'Tổng điểm'))),
+            h('tbody', null, res.map(function (r) {
+              var medal = r.rank === 1 ? '🥇 ' : r.rank === 2 ? '🥈 ' : r.rank === 3 ? '🥉 ' : '';
+              return h('tr', null,
+                h('td', null, h('strong', null, medal + '#' + r.rank)),
+                h('td', null, r.fullName || r.username, r.username ? h('span', { class: 'muted small' }, ' (' + r.username + ')') : null),
+                h('td', null, r.correctCount + (m.questionCount ? ' / ' + m.questionCount : '')),
+                h('td', null, T.fmtScore(r.score) + ' điểm'));
+            }))))
+          : h('p', { class: 'muted small' }, 'Không có học sinh nào tham gia.'));
+      if (open) det.open = true;
+      return det;
     }
 
     /** saveQuiz ghi đè cả bài nên phải đọc đủ nội dung rồi gửi lại, chỉ đổi cờ gameOnly. */
