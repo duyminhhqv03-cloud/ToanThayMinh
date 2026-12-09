@@ -807,7 +807,7 @@
   // Các thao tác chỉ đọc; thao tác khác (nộp, chấm, sửa…) xong thì quên dữ liệu trang bài tập/luyện tập đã nhớ.
   var READ_ACTIONS = { me: 1, courses: 1, course: 1, todo: 1, home: 1, docs: 1, file: 1, qimage: 1, assignment: 1, assignmentFile: 1,
     submissionFile: 1, getDraft: 1, saveDraft: 1, draftFile: 1, quiz: 1, attempt: 1, aiStyle: 1, starBoard: 1, starDetail: 1, myAvatar: 1, duelInfo: 1, duelDetail: 1,
-    catalog: 1, freeDocs: 1, freeFile: 1, feeBoard: 1, users: 1 };
+    catalog: 1, freeDocs: 1, freeFile: 1, khoDe: 1, khoDeFile: 1, feeBoard: 1, users: 1 };
   function forgetItemViews() {
     Object.keys(viewCache).forEach(function (k) { if (/^(bai|quiz):/.test(k)) delete viewCache[k]; });
   }
@@ -1181,6 +1181,13 @@
       window.scrollTo(0, 0);
       return renderCatalog(parts[1]);
     }
+    if (parts[0] === 'kho-de') {
+      window.scrollTo(0, 0);
+      if (!parts[1]) return renderKhoDe({});
+      if (parts[1] === 'lop') return renderKhoDe({ grade: parts[2] || '' });
+      if (parts[1] === 'tim') return renderKhoDe({ q: parts.slice(2).join('/') });
+      return renderKhoDe({ exam: parts[1], focus: parts[2] || '' });
+    }
     if (parts[0] === 'tai-lieu-mien-phi') {
       window.scrollTo(0, 0);
       return renderFreeDocs(parts[1]);
@@ -1289,6 +1296,7 @@
         h('nav', { class: 'nav-links' },
           h('a', { href: '../', class: 'nav-link nav-home-link' }, '← Trang chủ'),
           h('a', { href: '#/muc-luc', class: 'nav-link' }, '📚 Các lớp'),
+          h('a', { href: '#/kho-de', class: 'nav-link' }, '📝 Kho đề'),
           h('a', { href: '#/tai-lieu-mien-phi', class: 'nav-link' }, '🎁 Tài liệu miễn phí'),
           h('a', { href: '#/tro-choi', class: 'nav-link' }, '🎮 Trò chơi')
         ),
@@ -1297,6 +1305,7 @@
           h('div', { class: 'user-menu-list' },
             h('a', { href: '../', class: 'nav-home-link', onclick: guestClose }, '← Trang chủ'),
             h('a', { href: '#/muc-luc', onclick: guestClose }, '📚 Các lớp'),
+            h('a', { href: '#/kho-de', onclick: guestClose }, '📝 Kho đề'),
             h('a', { href: '#/tai-lieu-mien-phi', onclick: guestClose }, '🎁 Tài liệu miễn phí'),
             h('a', { href: '#/tro-choi', onclick: guestClose }, '🎮 Trò chơi')
           )
@@ -1311,6 +1320,7 @@
     var userMenuItems = function () {
       return [
         me.role === 'student' ? h('button', { onclick: function (e) { closeMenu(e); go('#/nhan-vat'); } }, 'Nhân vật của em') : null,
+        h('button', { class: 'menu-mobile', onclick: function (e) { closeMenu(e); go('#/kho-de'); } }, 'Kho đề'),
         h('button', { class: 'menu-mobile', onclick: function (e) { closeMenu(e); go('#/tai-lieu-mien-phi'); } }, 'Tài liệu miễn phí'),
         me.role === 'admin' ? h('button', { onclick: function (e) { closeMenu(e); startDemo(); } }, 'Xem thử như học sinh') : null,
         isDemo() ? null : h('button', { onclick: function (e) { closeMenu(e); changePassword(); } }, 'Đổi mật khẩu'),
@@ -1336,6 +1346,7 @@
         sideLink('lop', '#/lop', 'book', 'Lớp học'),
         sideLink('ung-dung', '#/ung-dung', 'grid', 'Ứng dụng'),
         me.role === 'student' ? sideLink('sao', '#/sao', 'star', 'Sao của em') : null,
+        sideLink('kho-de', '#/kho-de', 'file', 'Kho đề'),
         sideLink('tai-lieu', '#/tai-lieu-mien-phi', 'gift', 'Tài liệu miễn phí'),
         laGiaoVien ? h('div', { class: 'side-group' }, 'Quản lý') : null,
         laGiaoVien ? sideLink('sao', '#/sao', 'star', 'Bảng sao') : null,
@@ -1380,6 +1391,7 @@
     if (p === 'khoa' || p === 'bai' || p === 'luyen' || p === 'soan-de' || p === 'soan-the' || p === 'giao-bai' || p === 'lop') return 'lop';
     if (p === 'ung-dung' || p === 'tro-choi' || p === 'dau' || p === 'dau-host' || p === 'dau-demo' || p === 'thach-dau') return 'ung-dung';
     if (p === 'sao' || p === 'nhan-vat') return 'sao';
+    if (p === 'kho-de') return 'kho-de';
     if (p === 'tai-lieu-mien-phi' || p === 'tai-lieu') return 'tai-lieu';
     return p;
   }
@@ -1514,6 +1526,13 @@
         try { back = sessionStorage.getItem('ttm_sau_dang_nhap'); sessionStorage.removeItem('ttm_sau_dang_nhap'); } catch (e2) { back = null; }
         if (back === 'may-tinh') { location.href = '../may-tinh/'; return; }
         if (back === 'bang-hinh-hoc' && d.user && (d.user.role === 'teacher' || d.user.role === 'admin')) { location.href = '../bang-hinh-hoc/'; return; }
+        var afterHash = null;
+        try { afterHash = sessionStorage.getItem('ttm_after_login'); sessionStorage.removeItem('ttm_after_login'); } catch (e3) { afterHash = null; }
+        if (afterHash && afterHash.charAt(0) === '#') {
+          if (location.hash === afterHash) route();
+          else location.hash = afterHash;
+          return;
+        }
         // Đổi hash đã tự gọi route() (hashchange) → không gọi thêm lần nữa (tránh tải trang chủ 2 lần).
         if (!location.hash || location.hash === '#') location.hash = '#/';
         else route();
@@ -1536,6 +1555,8 @@
           h('a', { href: '#/tro-choi', class: 'btn btn-sm btn-ghost' }, 'Chơi trò chơi →'),
           h('div', { class: 'login-free-links' },
             h('a', { href: '#/muc-luc', class: 'small muted' }, '📚 Xem các lớp và chủ đề bài học'),
+            h('span', { class: 'muted small' }, ' · '),
+            h('a', { href: '#/kho-de', class: 'small muted' }, '📝 Kho đề thi'),
             h('span', { class: 'muted small' }, ' · '),
             h('a', { href: '#/tai-lieu-mien-phi', class: 'small muted' }, '🎁 Kho tài liệu miễn phí')
           )
@@ -1583,6 +1604,7 @@
         hubCard('game', 'green', 'Đấu cả lớp', laGiaoVien ? 'Mở phòng đấu cho cả lớp cùng chơi trong giờ học.' : 'Nhập mã phòng 6 số trên màn hình của thầy cô.', '#/dau'),
         hubCard('sword', 'amber', 'Đấu cá nhân', laGiaoVien ? 'Các trận thách đấu 1-1 cược sao của từng lớp.' : 'Thách một bạn cùng lớp làm 5 câu, ai thắng được sao.', null, duelBox),
         hubCard('palette', 'blue', 'Trò chơi', 'Tự chơi để luyện mắt, luyện tay.', '#/tro-choi'),
+        hubCard('file', 'green', 'Kho đề thi', 'Đề thi quốc tế, tuyển sinh, kiểm tra và ôn tập.', '#/kho-de'),
         hubCard('calc', 'rose', 'Máy tính', 'Máy tính khoa học Máy 880 và Máy 580.', '../may-tinh/'),
         laGiaoVien ? hubCard('board', 'violet', 'Bảng hình học', 'Bảng vẽ hình, viết bảng khi dạy.', '../bang-hinh-hoc/') : null));
     hubCourseLinks(duelBox, '#/thach-dau/', false);
@@ -2644,6 +2666,886 @@
       focus,
       chips,
       content
+    );
+  }
+
+  /* ═════════ Kho đề ═════════ */
+
+  var KD_GROUPS = [
+    ['Thi quốc tế', '🌏'],
+    ['Tuyển sinh lớp 6', '🎓'],
+    ['Tuyển sinh lớp 10', '🎓'],
+    ['Học sinh giỏi & sân chơi', '🏆'],
+    ['Kiểm tra định kỳ', '📝'],
+    ['Ôn tập theo chủ đề', '📚']
+  ];
+  var KD_LANG_LABEL = { vi: 'Tiếng Việt', en: 'Tiếng Anh', 'song-ngu': 'Song ngữ' };
+  var kdFilters = {};
+
+  function foldVi(s) {
+    s = String(s || '');
+    if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return s.replace(/[đĐ]/g, 'd').toLowerCase();
+  }
+
+  function kdGroupIcon(groupName) {
+    for (var i = 0; i < KD_GROUPS.length; i++) {
+      if (KD_GROUPS[i][0] === groupName) return KD_GROUPS[i][1];
+    }
+    return '📁';
+  }
+
+  function kdGroupOrder(groupName) {
+    for (var i = 0; i < KD_GROUPS.length; i++) {
+      if (KD_GROUPS[i][0] === groupName) return i;
+    }
+    return KD_GROUPS.length;
+  }
+
+  function kdFormatGrades(grades) {
+    if (!grades || !grades.length) return '';
+    var nums = grades.map(function (g) { return parseInt(g, 10); }).filter(function (n) { return n >= 1 && n <= 12; });
+    if (!nums.length) return '';
+    nums.sort(function (a, b) { return a - b; });
+    var parts = [];
+    var start = nums[0];
+    var prev = nums[0];
+    for (var i = 1; i < nums.length; i++) {
+      if (nums[i] === prev) continue;
+      if (nums[i] === prev + 1) {
+        prev = nums[i];
+      } else {
+        parts.push(start === prev ? String(start) : (start + '–' + prev));
+        start = prev = nums[i];
+      }
+    }
+    parts.push(start === prev ? String(start) : (start + '–' + prev));
+    return 'Lớp ' + parts.join(', ');
+  }
+
+  function kdClipText(s, max) {
+    s = String(s || '').replace(/\s+/g, ' ').trim();
+    if (s.length <= max) return s;
+    return s.slice(0, max - 1).replace(/\s+\S*$/, '') + '…';
+  }
+
+  function kdGuessFileMeta(fileName) {
+    var f = foldVi(fileName).replace(/[_.\-]+/g, ' ');
+    if (f.indexOf('dap an') >= 0 || f.indexOf('dapan') >= 0 || f.indexOf('answer') >= 0 || /(^|[^a-z])key([^a-z]|$)/.test(f)) {
+      return { label: 'Đáp án', share: 'member' };
+    }
+    if (f.indexOf('loi giai') >= 0 || f.indexOf('loigiai') >= 0 || f.indexOf('solution') >= 0) {
+      return { label: 'Lời giải', share: 'member' };
+    }
+    return { label: 'Đề', share: 'public' };
+  }
+
+  function shareKhoDePaper(paper, exam) {
+    var url = location.href.split('#')[0] + '#/kho-de/' + encodeURIComponent(paper.examId) + '/' + encodeURIComponent(paper.id);
+    if (navigator.share && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+      navigator.share({
+        title: paper.title,
+        text: paper.title + (exam ? ' – ' + exam.name : '') + ' – Kho đề Toán Thầy Minh',
+        url: url
+      }).catch(function () {});
+      return;
+    }
+    copy(url, 'Đã chép link đề. Dán vào Zalo / Facebook để gửi.');
+  }
+
+  function renderKhoDe(opt) {
+    opt = opt || {};
+    if (!viewCache['khoDe']) fill(app, loading());
+    showCached('khoDe', function () {
+      return api('khoDe');
+    }, function (d) {
+      drawKhoDe(d, opt);
+    }, function (e) {
+      fill(app, errorBox(e.message, function () { renderKhoDe(opt); }));
+    }, viewBusy);
+  }
+
+  function kdTopBar(activeGrade, initialQuery) {
+    var gradeChips = [];
+    for (var g = 1; g <= 9; g++) {
+      (function (n) {
+        var on = String(activeGrade || '') === String(n);
+        gradeChips.push(h('a', {
+          href: on ? '#/kho-de' : ('#/kho-de/lop/' + n),
+          class: 'ml-chip' + (on ? ' active' : '')
+        }, 'Lớp ' + n));
+      })(g);
+    }
+    var qInput = h('input', {
+      type: 'search',
+      class: 'kd-search-input',
+      value: initialQuery || '',
+      placeholder: 'Tìm tên đề, kỳ thi, năm, cấp, vòng…',
+      'aria-label': 'Tìm kiếm đề thi'
+    });
+    var searchForm = h('form', {
+      class: 'kd-search',
+      onsubmit: function (e) {
+        e.preventDefault();
+        var q = qInput.value.trim();
+        go(q ? ('#/kho-de/tim/' + encodeURIComponent(q)) : '#/kho-de');
+      }
+    },
+      qInput,
+      h('button', { type: 'submit', class: 'btn btn-sm', 'aria-label': 'Tìm' }, '🔍 Tìm')
+    );
+    return h('div', { class: 'kd-bar' },
+      h('div', { class: 'kd-grade-row' },
+        h('span', { class: 'kd-grade-label' }, 'Con em học lớp:'),
+        h('div', { class: 'kd-grade-chips' }, gradeChips)
+      ),
+      searchForm
+    );
+  }
+
+  function kdPaperCard(paper, data, examMap, focusId, reload) {
+    var exam = examMap[paper.examId] || null;
+    var tags = [];
+    if (paper.year) tags.push(paper.year);
+    if (paper.level) tags.push(paper.level);
+    if (paper.round) tags.push(paper.round);
+    if (paper.subject) tags.push(paper.subject);
+    if (paper.lang && KD_LANG_LABEL[paper.lang]) tags.push(KD_LANG_LABEL[paper.lang]);
+    var gradeText = kdFormatGrades(paper.grades);
+    if (gradeText && foldVi(gradeText) !== foldVi(paper.level)) tags.push(gradeText);
+
+    var files = paper.files || [];
+    var filesEl;
+    if (!files.length) {
+      filesEl = h('p', { class: 'muted small kd-no-files' }, 'Thầy đang cập nhật file cho đề này.');
+    } else {
+      filesEl = h('div', { class: 'kd-files' }, files.map(function (f) {
+        var isPublic = f.share === 'public';
+        var canOpen = isPublic || !!data.loggedIn;
+        var btns;
+        if (canOpen) {
+          btns = fileButtons(
+            paper.title + ' – ' + (f.label || f.fileName || 'File'),
+            { mimeType: f.mimeType, name: f.fileName },
+            'kd:' + paper.id + ':' + f.key,
+            function () { return api('khoDeFile', { id: paper.id, key: f.key }); }
+          );
+        } else {
+          btns = [h('button', {
+            class: 'btn btn-sm btn-ghost',
+            onclick: function () {
+              try { sessionStorage.setItem('ttm_after_login', location.hash); } catch (e) {}
+              go('#/');
+            }
+          }, '🔒 Đăng nhập để xem')];
+        }
+        var metaParts = [];
+        if (f.fileName) metaParts.push(f.fileName);
+        if (f.size) metaParts.push(fmtSize(f.size));
+        return h('div', { class: 'kd-file' },
+          h('div', { class: 'kd-file-info' },
+            h('span', { class: 'kd-file-ic', title: isPublic ? 'Công khai' : 'Dành cho tài khoản đã đăng nhập' }, isPublic ? '🌐' : '🔒'),
+            h('b', { class: 'kd-file-label' }, f.label || 'File'),
+            metaParts.length ? h('span', { class: 'kd-file-meta muted small' }, metaParts.join(' · ')) : null
+          ),
+          h('div', { class: 'kd-file-actions' }, btns)
+        );
+      }));
+    }
+
+    var headActions = [
+      h('button', {
+        class: 'btn btn-sm btn-ghost',
+        title: 'Lấy link chia sẻ đề này',
+        onclick: function () { shareKhoDePaper(paper, exam); }
+      }, '🔗 Chia sẻ')
+    ];
+    if (data.canEdit) {
+      headActions.push(rowMenu([
+        ['Sửa thông tin đề', function () {
+          kdPaperModal(paper, data.exams || [], data.papers || [], paper.examId, function () { reload(); });
+        }],
+        ['Quản lý file', function () {
+          kdFilesModal(paper, function () { reload(); });
+        }],
+        [paper.hidden ? 'Hiện đề' : 'Ẩn đề', function () {
+          api('khoDeSave', {
+            id: paper.id,
+            examId: paper.examId,
+            title: paper.title,
+            year: paper.year,
+            level: paper.level,
+            round: paper.round,
+            grades: paper.grades,
+            subject: paper.subject,
+            lang: paper.lang,
+            description: paper.description,
+            order: paper.order,
+            hidden: !paper.hidden
+          }).then(function () {
+            toast(paper.hidden ? 'Đã hiện đề.' : 'Đã ẩn đề.', 'success');
+            reload();
+          }, function (e) { toast(e.message, 'error'); });
+        }],
+        ['Xóa đề', function () {
+          confirmBox(
+            'Xóa đề?',
+            'Đề "' + paper.title + '" sẽ bị xóa khỏi Kho đề. Mọi file đính kèm sẽ được chuyển vào Thùng rác của Google Drive.',
+            'Xóa',
+            function () {
+              return api('khoDeDelete', { id: paper.id }).then(function () {
+                toast('Đã xóa đề.', 'success');
+                reload();
+              });
+            }
+          );
+        }, true]
+      ]));
+    }
+
+    var cls = 'item kd-paper' + (paper.hidden ? ' kd-hidden' : '') + (focusId && paper.id === focusId ? ' kd-focus' : '');
+    return h('article', { class: cls, 'data-paper-id': paper.id },
+      h('div', { class: 'kd-paper-head' },
+        h('div', { class: 'kd-paper-title' },
+          h('h3', null, paper.title),
+          paper.hidden ? h('span', { class: 'kd-badge-hidden' }, 'Đang ẩn') : null
+        ),
+        h('div', { class: 'kd-paper-actions' }, headActions)
+      ),
+      tags.length ? h('div', { class: 'kd-tags' }, tags.map(function (t) { return h('span', { class: 'kd-tag' }, t); })) : null,
+      paper.description ? h('p', { class: 'item-desc' }, paper.description) : null,
+      filesEl
+    );
+  }
+
+  function kdExamModal(exam, existingGroups, onDone) {
+    var groups = [];
+    var seen = {};
+    KD_GROUPS.forEach(function (g) { seen[g[0]] = true; groups.push(g[0]); });
+    (existingGroups || []).forEach(function (g) {
+      if (g && !seen[g]) { seen[g] = true; groups.push(g); }
+    });
+    var listId = 'kd-grp-' + Math.random().toString(36).slice(2);
+    var groupIn = h('input', { list: listId, maxlength: '60', value: exam ? exam.group : '', placeholder: 'Chọn hoặc gõ tên nhóm mới' });
+    var groupList = h('datalist', { id: listId }, groups.map(function (g) { return h('option', { value: g }); }));
+    var nameIn = h('input', { maxlength: '120', value: exam ? exam.name : '', placeholder: 'VD: TIMO, IKMC, Cầu Giấy…' });
+    var iconIn = h('input', { maxlength: '8', value: exam ? exam.icon : '', placeholder: 'VD: 🌏 (không bắt buộc)' });
+    var descIn = h('textarea', { rows: '3', maxlength: '3000', placeholder: 'Giới thiệu ngắn về kỳ thi, cấu trúc đề, thời gian làm…' });
+    descIn.value = exam ? (exam.description || '') : '';
+    var levelsIn = h('input', { value: exam && exam.levels ? exam.levels.join(', ') : '', placeholder: 'Ví dụ: Lớp 1, Lớp 2 … hoặc Pre-Ecolier, Ecolier, Benjamin' });
+    var orderIn = h('input', { type: 'number', value: exam ? String(exam.order || 0) : '0' });
+    var hiddenIn = h('input', { type: 'checkbox', checked: !!(exam && exam.hidden) });
+
+    var body = h('div', { class: 'form' },
+      field('Nhóm', [groupIn, groupList]),
+      field('Tên kỳ thi', nameIn),
+      field('Biểu tượng (emoji)', iconIn, 'Để trống sẽ dùng biểu tượng mặc định của nhóm.'),
+      field('Mô tả', descIn),
+      field('Các cấp (cách nhau bằng dấu phẩy)', levelsIn, 'Ví dụ: Lớp 1, Lớp 2 … hoặc Pre-Ecolier, Ecolier, Benjamin. Để trống nếu không chia cấp.'),
+      field('Thứ tự', orderIn, 'Số nhỏ xếp trước.'),
+      h('div', { class: 'field' }, h('label', { class: 'check' }, hiddenIn, 'Ẩn kỳ thi (chỉ giáo viên thấy)'))
+    );
+
+    modal(exam ? 'Sửa kỳ thi' : 'Thêm kỳ thi', body, function (close) {
+      var ok = h('button', { class: 'btn' }, exam ? 'Lưu' : 'Tạo kỳ thi');
+      ok.addEventListener('click', function () {
+        var grp = groupIn.value.trim();
+        var nm = nameIn.value.trim();
+        if (!grp) return toast('Vui lòng nhập nhóm kỳ thi.', 'error');
+        if (!nm) return toast('Vui lòng nhập tên kỳ thi.', 'error');
+        busy(ok, true, 'Đang lưu…');
+        api('khoDeSaveExam', {
+          id: exam ? exam.id : '',
+          group: grp,
+          name: nm,
+          icon: iconIn.value.trim(),
+          description: descIn.value.trim(),
+          levels: levelsIn.value,
+          order: Number(orderIn.value) || 0,
+          hidden: hiddenIn.checked
+        }).then(function (res) {
+          toast(exam ? 'Đã cập nhật kỳ thi.' : 'Đã tạo kỳ thi.', 'success');
+          delete viewCache['khoDe'];
+          close();
+          if (onDone) onDone(res.exam);
+        }, function (e) {
+          busy(ok, false);
+          toast(e.message, 'error');
+        });
+      });
+      return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Hủy'), ok];
+    });
+  }
+
+  function kdPaperModal(paper, exams, allPapers, defaultExamId, onDone) {
+    var examMap = {};
+    exams.forEach(function (ex) { examMap[ex.id] = ex; });
+    var curExamId = (paper && paper.examId) || defaultExamId || (exams[0] ? exams[0].id : '');
+
+    var examSel = h('select', null, exams.map(function (ex) {
+      return h('option', { value: ex.id, selected: ex.id === curExamId }, ex.name + (ex.group ? ' · ' + ex.group : ''));
+    }));
+    var titleIn = h('input', { maxlength: '200', value: paper ? paper.title : '', placeholder: 'VD: Đề thi TIMO 2025 – Lớp 5 – Vòng loại' });
+    var yearIn = h('input', { maxlength: '20', value: paper ? paper.year : '', placeholder: '2025 hoặc 2024–2025' });
+
+    var levelSel = h('select');
+    var levelField = field('Cấp', levelSel);
+    function updateLevels(keepVal) {
+      var ex = examMap[examSel.value];
+      var lvls = (ex && ex.levels) ? ex.levels : [];
+      if (!lvls.length) {
+        fill(levelSel, h('option', { value: '' }, '(không)'));
+        levelSel.value = '';
+        levelField.hidden = true;
+        return;
+      }
+      var opts = [h('option', { value: '' }, '(không)')].concat(lvls.map(function (l) {
+        return h('option', { value: l, selected: l === keepVal }, l);
+      }));
+      if (keepVal && lvls.indexOf(keepVal) < 0) {
+        opts.push(h('option', { value: keepVal, selected: true }, keepVal));
+      }
+      fill(levelSel, opts);
+      levelSel.value = keepVal || '';
+      levelField.hidden = false;
+    }
+    updateLevels(paper ? paper.level : '');
+    examSel.addEventListener('change', function () { updateLevels(''); });
+
+    var rounds = ['Vòng loại', 'Chung kết', 'Quốc gia', 'Quốc tế'];
+    var roundSeen = {};
+    rounds.forEach(function (r) { roundSeen[r] = true; });
+    (allPapers || []).forEach(function (p) {
+      if (p.round && !roundSeen[p.round]) { roundSeen[p.round] = true; rounds.push(p.round); }
+    });
+    var roundListId = 'kd-rnd-' + Math.random().toString(36).slice(2);
+    var roundIn = h('input', { list: roundListId, maxlength: '60', value: paper ? paper.round : '', placeholder: 'VD: Vòng loại, Chung kết, Quốc gia…' });
+    var roundList = h('datalist', { id: roundListId }, rounds.map(function (r) { return h('option', { value: r }); }));
+
+    var gradeBoxes = [];
+    var initGrades = (paper && paper.grades) ? paper.grades.map(String) : [];
+    var gradeCheckEls = [];
+    for (var g = 1; g <= 9; g++) {
+      var cb = h('input', { type: 'checkbox', value: String(g), checked: initGrades.indexOf(String(g)) >= 0 });
+      gradeBoxes.push(cb);
+      gradeCheckEls.push(h('label', { class: 'kd-grade-check' }, cb, 'Lớp ' + g));
+    }
+
+    var subjListId = 'kd-subj-' + Math.random().toString(36).slice(2);
+    var subjIn = h('input', { list: subjListId, maxlength: '40', value: paper ? paper.subject : '', placeholder: 'VD: Toán, Tiếng Việt, Tiếng Anh…' });
+    var subjList = h('datalist', { id: subjListId },
+      ['Toán', 'Tiếng Việt', 'Tiếng Anh', 'Khoa học'].map(function (s) { return h('option', { value: s }); })
+    );
+
+    var langVal = paper ? (paper.lang || '') : '';
+    var langSel = h('select', null,
+      h('option', { value: '', selected: langVal === '' }, '(không ghi)'),
+      h('option', { value: 'vi', selected: langVal === 'vi' }, 'Tiếng Việt'),
+      h('option', { value: 'en', selected: langVal === 'en' }, 'Tiếng Anh'),
+      h('option', { value: 'song-ngu', selected: langVal === 'song-ngu' }, 'Song ngữ')
+    );
+
+    var descIn = h('textarea', { rows: '2', maxlength: '3000', placeholder: 'Ghi chú ngắn về đề thi (không bắt buộc)' });
+    descIn.value = paper ? (paper.description || '') : '';
+    var orderIn = h('input', { type: 'number', value: paper ? String(paper.order || 0) : '0' });
+    var hiddenIn = h('input', { type: 'checkbox', checked: !!(paper && paper.hidden) });
+
+    var body = h('div', { class: 'form' },
+      field('Kỳ thi', examSel),
+      field('Tên đề', titleIn),
+      field('Năm', yearIn),
+      levelField,
+      field('Vòng', [roundIn, roundList]),
+      h('div', { class: 'field' },
+        h('span', null, 'Lớp phù hợp'),
+        h('div', { class: 'kd-grade-checks' }, gradeCheckEls)
+      ),
+      field('Môn', [subjIn, subjList]),
+      field('Ngôn ngữ', langSel),
+      field('Mô tả', descIn),
+      field('Thứ tự', orderIn, 'Số nhỏ xếp trước trong cùng năm.'),
+      h('div', { class: 'field' }, h('label', { class: 'check' }, hiddenIn, 'Ẩn đề (chỉ giáo viên thấy)'))
+    );
+
+    modal(paper ? 'Sửa thông tin đề' : 'Thêm đề', body, function (close) {
+      var ok = h('button', { class: 'btn' }, paper ? 'Lưu' : 'Lưu & thêm file');
+      ok.addEventListener('click', function () {
+        var title = titleIn.value.trim();
+        if (!title) return toast('Vui lòng nhập tên đề.', 'error');
+        var grades = gradeBoxes.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+        busy(ok, true, 'Đang lưu…');
+        api('khoDeSave', {
+          id: paper ? paper.id : '',
+          examId: examSel.value,
+          title: title,
+          year: yearIn.value.trim(),
+          level: levelField.hidden ? '' : levelSel.value,
+          round: roundIn.value.trim(),
+          grades: grades,
+          subject: subjIn.value.trim(),
+          lang: langSel.value,
+          description: descIn.value.trim(),
+          order: Number(orderIn.value) || 0,
+          hidden: hiddenIn.checked
+        }).then(function (res) {
+          toast(paper ? 'Đã cập nhật đề.' : 'Đã tạo đề. Thêm file cho đề này nhé!', 'success');
+          delete viewCache['khoDe'];
+          close();
+          if (onDone) onDone(res.paper, !paper);
+        }, function (e) {
+          busy(ok, false);
+          toast(e.message, 'error');
+        });
+      });
+      return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Hủy'), ok];
+    });
+  }
+
+  function kdFilesModal(paper, onDone) {
+    var curPaper = {
+      id: paper.id,
+      title: paper.title,
+      files: (paper.files || []).slice()
+    };
+    var listBox = h('div', { class: 'kd-fm-list' });
+    var statusEl = h('p', { class: 'small muted kd-upload-status' });
+    var uploading = false;
+    var pendingSave = Promise.resolve();
+
+    function drawList() {
+      var files = curPaper.files || [];
+      if (!files.length) {
+        fill(listBox, h('p', { class: 'muted small' }, 'Chưa có file nào. Chọn hoặc kéo thả file vào vùng bên dưới để tải lên.'));
+        return;
+      }
+      fill(listBox, files.map(function (f, idx) {
+        var labelIn = h('input', { type: 'text', maxlength: '60', value: f.label || '', placeholder: 'Nhãn (Đề, Đáp án…)', class: 'kd-fm-label' });
+        var shareSel = h('select', { class: 'kd-fm-share' },
+          h('option', { value: 'public', selected: f.share !== 'member' }, '🌐 Công khai'),
+          h('option', { value: 'member', selected: f.share === 'member' }, '🔒 Cần đăng nhập')
+        );
+        var saveMeta = function () {
+          var lb = labelIn.value.trim() || 'Đề';
+          var sh = shareSel.value === 'member' ? 'member' : 'public';
+          pendingSave = api('khoDeUpdateFile', { id: curPaper.id, key: f.key, label: lb, share: sh }).then(function (res) {
+            if (res.paper) curPaper.files = res.paper.files || [];
+            toast('Đã lưu.', 'success');
+          }, function (e) { toast(e.message, 'error'); });
+        };
+        labelIn.addEventListener('change', saveMeta);
+        shareSel.addEventListener('change', saveMeta);
+
+        var moveBtn = function (dir, txt, disabled) {
+          var b = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', disabled: disabled, title: dir < 0 ? 'Đưa lên' : 'Đưa xuống' }, txt);
+          b.addEventListener('click', function () {
+            b.disabled = true;
+            api('khoDeUpdateFile', { id: curPaper.id, key: f.key, move: dir }).then(function (res) {
+              if (res.paper) curPaper.files = res.paper.files || [];
+              drawList();
+            }, function (e) { b.disabled = false; toast(e.message, 'error'); });
+          });
+          return b;
+        };
+
+        var delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'Xóa file' }, '🗑');
+        delBtn.addEventListener('click', function () {
+          confirmBox('Xóa file?', 'File "' + (f.fileName || f.label) + '" sẽ bị xóa khỏi đề và chuyển vào Thùng rác của Google Drive.', 'Xóa', function () {
+            return api('khoDeRemoveFile', { id: curPaper.id, key: f.key }).then(function (res) {
+              if (res.paper) curPaper.files = res.paper.files || [];
+              toast('Đã xóa file.', 'success');
+              drawList();
+            });
+          });
+        });
+
+        var metaInfo = [f.fileName, f.size ? fmtSize(f.size) : ''].filter(Boolean).join(' · ');
+        return h('div', { class: 'kd-fm-row' },
+          h('div', { class: 'kd-fm-meta muted small' }, metaInfo),
+          h('div', { class: 'kd-fm-controls' },
+            labelIn,
+            shareSel,
+            moveBtn(-1, '↑', idx === 0),
+            moveBtn(1, '↓', idx === files.length - 1),
+            delBtn
+          )
+        );
+      }));
+    }
+
+    function uploadFiles(fileList) {
+      var arr = [];
+      for (var i = 0; i < fileList.length; i++) arr.push(fileList[i]);
+      if (!arr.length || uploading) return;
+      uploading = true;
+      var total = arr.length;
+      var done = 0;
+      var chain = Promise.resolve();
+      arr.forEach(function (file, idx) {
+        chain = chain.then(function () {
+          if (file.size > MAX_BYTES) {
+            toast(file.name + ': File quá lớn (tối đa 20 MB).', 'error');
+            return;
+          }
+          statusEl.textContent = 'Đang tải ' + (idx + 1) + '/' + total + ': ' + file.name + '…';
+          var guessed = kdGuessFileMeta(file.name);
+          return readBase64(file).then(function (b64) {
+            return api('khoDeAddFile', {
+              id: curPaper.id,
+              fileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              data: b64,
+              label: guessed.label,
+              share: guessed.share
+            });
+          }).then(function (res) {
+            done++;
+            if (res.paper) curPaper.files = res.paper.files || [];
+            drawList();
+          }, function (e) {
+            toast(file.name + ': ' + e.message, 'error');
+          });
+        });
+      });
+      chain.then(function () {
+        uploading = false;
+        statusEl.textContent = done ? ('Đã tải xong ' + done + '/' + total + ' file.') : '';
+        fileIn.value = '';
+      });
+    }
+
+    var fileIn = h('input', {
+      type: 'file',
+      multiple: true,
+      accept: '.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,application/pdf,image/*',
+      class: 'kd-file-input'
+    });
+    fileIn.addEventListener('change', function () { uploadFiles(fileIn.files); });
+
+    var dropZone = h('label', { class: 'kd-drop' },
+      fileIn,
+      h('strong', null, '＋ Thêm file'),
+      h('span', { class: 'muted small' }, 'Chọn một hoặc nhiều file (PDF, Word, ảnh – tối đa 20 MB/file), hoặc kéo thả vào đây.')
+    );
+    dropZone.addEventListener('dragover', function (e) { e.preventDefault(); dropZone.classList.add('drag'); });
+    dropZone.addEventListener('dragleave', function () { dropZone.classList.remove('drag'); });
+    dropZone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      dropZone.classList.remove('drag');
+      if (e.dataTransfer && e.dataTransfer.files) uploadFiles(e.dataTransfer.files);
+    });
+
+    drawList();
+    var body = h('div', { class: 'kd-fm' }, listBox, dropZone, statusEl);
+    modal('Quản lý file – ' + curPaper.title, body, function (close) {
+      return [h('button', { class: 'btn', onclick: close }, 'Xong')];
+    }, {
+      wide: true,
+      noFocus: true,
+      onClose: function () {
+        pendingSave.then(function () {
+          delete viewCache['khoDe'];
+          if (onDone) onDone();
+        });
+      }
+    });
+  }
+
+  function drawKhoDe(data, opt) {
+    var exams = data.exams || [];
+    var papers = data.papers || [];
+    var examMap = {};
+    exams.forEach(function (ex) { examMap[ex.id] = ex; });
+    var existingGroups = exams.map(function (ex) { return ex.group; }).filter(Boolean);
+    var reload = function () {
+      delete viewCache['khoDe'];
+      renderKhoDe(opt);
+    };
+
+    // 1. Trang một kỳ thi (#/kho-de/<examId> hoặc #/kho-de/<examId>/<paperId>)
+    if (opt.exam) {
+      var exam = examMap[opt.exam];
+      if (!exam) {
+        fill(app,
+          h('a', { href: '#/kho-de', class: 'back' }, '← Kho đề'),
+          h('div', { class: 'panel empty' },
+            h('p', { class: 'muted' }, 'Không tìm thấy kỳ thi này.'),
+            h('a', { href: '#/kho-de', class: 'btn btn-ghost' }, 'Về Kho đề')
+          )
+        );
+        return;
+      }
+
+      var examPapers = papers.filter(function (p) { return p.examId === exam.id; });
+      if (!kdFilters[exam.id]) kdFilters[exam.id] = { level: '', round: '', year: '' };
+      var flt = kdFilters[exam.id];
+
+      // Mở từ link chia sẻ: bỏ bộ lọc để chắc chắn hiện đề được chia sẻ.
+      if (opt.focus) {
+        flt.level = '';
+        flt.round = '';
+        flt.year = '';
+      }
+
+      var rounds = [];
+      var roundSeen = {};
+      var years = [];
+      var yearSeen = {};
+      examPapers.forEach(function (p) {
+        if (p.round && !roundSeen[p.round]) { roundSeen[p.round] = true; rounds.push(p.round); }
+        if (p.year && !yearSeen[p.year]) { yearSeen[p.year] = true; years.push(p.year); }
+      });
+      years.sort(function (a, b) { return a < b ? 1 : (a > b ? -1 : 0); });
+
+      // Nếu giá trị đang lọc không còn trong danh sách thì đặt lại.
+      if (flt.level && (exam.levels || []).indexOf(flt.level) < 0) flt.level = '';
+      if (flt.round && rounds.indexOf(flt.round) < 0) flt.round = '';
+      if (flt.year && years.indexOf(flt.year) < 0) flt.year = '';
+
+      var filterWrap = h('div', { class: 'kd-filters' });
+      var listWrap = h('div');
+
+      function drawExamList() {
+        var rows = [];
+        function chipRow(label, values, curVal, onPick) {
+          var chips = [h('button', {
+            type: 'button',
+            class: 'ml-chip' + (!curVal ? ' active' : ''),
+            onclick: function () { onPick(''); }
+          }, 'Tất cả')].concat(values.map(function (v) {
+            return h('button', {
+              type: 'button',
+              class: 'ml-chip' + (curVal === v ? ' active' : ''),
+              onclick: function () { onPick(v); }
+            }, v);
+          }));
+          rows.push(h('div', { class: 'kd-filter-row' },
+            h('span', { class: 'kd-filter-label' }, label),
+            h('div', { class: 'ml-chips kd-filter-chips' }, chips)
+          ));
+        }
+        if (exam.levels && exam.levels.length) {
+          chipRow('Cấp:', exam.levels, flt.level, function (v) { flt.level = v; drawExamList(); });
+        }
+        if (rounds.length) {
+          chipRow('Vòng:', rounds, flt.round, function (v) { flt.round = v; drawExamList(); });
+        }
+        if (years.length) {
+          chipRow('Năm:', years, flt.year, function (v) { flt.year = v; drawExamList(); });
+        }
+        fill(filterWrap, rows);
+        filterWrap.hidden = !rows.length;
+
+        var filtered = examPapers.filter(function (p) {
+          if (flt.level && p.level !== flt.level) return false;
+          if (flt.round && p.round !== flt.round) return false;
+          if (flt.year && p.year !== flt.year) return false;
+          return true;
+        });
+
+        if (!filtered.length) {
+          fill(listWrap, h('div', { class: 'panel empty' },
+            h('p', { class: 'muted' }, examPapers.length ? 'Không có đề nào khớp bộ lọc.' : (data.canEdit ? 'Chưa có đề nào. Bấm ＋ Thêm đề để bắt đầu.' : 'Thầy đang cập nhật đề cho kỳ thi này.'))
+          ));
+          return;
+        }
+
+        var byYear = {};
+        var yearKeys = [];
+        filtered.forEach(function (p) {
+          var yk = p.year || '';
+          if (!byYear[yk]) { byYear[yk] = []; yearKeys.push(yk); }
+          byYear[yk].push(p);
+        });
+        yearKeys.sort(function (a, b) {
+          if (!a && !b) return 0;
+          if (!a) return 1;
+          if (!b) return -1;
+          return a < b ? 1 : (a > b ? -1 : 0);
+        });
+
+        var blocks = [];
+        yearKeys.forEach(function (yk) {
+          blocks.push(h('h2', { class: 'section-title' }, yk ? ('Năm ' + yk) : 'Khác'));
+          blocks.push(h('div', { class: 'panel kd-paper-list' }, byYear[yk].map(function (p) {
+            return kdPaperCard(p, data, examMap, opt.focus, reload);
+          })));
+        });
+        fill(listWrap, blocks);
+      }
+
+      var staffActions = null;
+      if (data.canEdit) {
+        staffActions = h('div', { class: 'kd-head-actions' },
+          h('button', {
+            class: 'btn',
+            onclick: function () {
+              kdPaperModal(null, exams, papers, exam.id, function (savedPaper, isNew) {
+                if (isNew && savedPaper) {
+                  kdFilesModal(savedPaper, function () { reload(); });
+                } else {
+                  reload();
+                }
+              });
+            }
+          }, '＋ Thêm đề'),
+          rowMenu([
+            ['Sửa kỳ thi', function () {
+              kdExamModal(exam, existingGroups, function () { reload(); });
+            }],
+            ['Xóa kỳ thi', function () {
+              confirmBox('Xóa kỳ thi?', 'Xóa kỳ thi "' + exam.name + '" khỏi Kho đề?', 'Xóa', function () {
+                return api('khoDeDeleteExam', { id: exam.id }).then(function () {
+                  toast('Đã xóa kỳ thi.', 'success');
+                  delete viewCache['khoDe'];
+                  go('#/kho-de');
+                });
+              });
+            }, true]
+          ])
+        );
+      }
+
+      var ic = exam.icon || kdGroupIcon(exam.group);
+      drawExamList();
+      fill(app,
+        h('a', { href: '#/kho-de', class: 'back' }, '← Kho đề'),
+        h('div', { class: 'page-head page-head-row' },
+          h('div', null,
+            h('p', { class: 'eyebrow' }, exam.group),
+            h('h1', null,
+              ic + ' ' + exam.name,
+              exam.hidden ? h('span', { class: 'kd-badge-hidden' }, 'Đang ẩn') : null
+            ),
+            exam.description ? h('p', { class: 'muted kd-exam-desc' }, exam.description) : null
+          ),
+          staffActions
+        ),
+        filterWrap,
+        listWrap
+      );
+
+      if (opt.focus) {
+        setTimeout(function () {
+          var el = app.querySelector('[data-paper-id="' + opt.focus.replace(/"/g, '\\"') + '"]');
+          if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 60);
+      }
+      return;
+    }
+
+    // 2. Trang lọc theo lớp (#/kho-de/lop/<n>) hoặc tìm kiếm (#/kho-de/tim/<chữ>)
+    if (opt.grade || opt.q) {
+      var gradeStr = opt.grade ? String(opt.grade) : '';
+      var qRaw = opt.q ? String(opt.q).trim() : '';
+      var tokens = qRaw ? foldVi(qRaw).split(/\s+/).filter(Boolean) : [];
+      var matched = papers.filter(function (p) {
+        if (gradeStr) {
+          return (p.grades || []).indexOf(gradeStr) >= 0;
+        }
+        var ex = examMap[p.examId];
+        var hay = foldVi([p.title, ex ? ex.name : '', p.year, p.level, p.round].join(' '));
+        for (var i = 0; i < tokens.length; i++) {
+          if (hay.indexOf(tokens[i]) < 0) return false;
+        }
+        return true;
+      });
+
+      var byExam = {};
+      matched.forEach(function (p) {
+        (byExam[p.examId] = byExam[p.examId] || []).push(p);
+      });
+
+      var sections = [];
+      exams.forEach(function (ex) {
+        var list = byExam[ex.id];
+        if (!list || !list.length) return;
+        list.sort(function (a, b) {
+          if (a.year !== b.year) return a.year < b.year ? 1 : -1;
+          if (a.order !== b.order) return a.order - b.order;
+          return a.createdAt < b.createdAt ? 1 : (a.createdAt > b.createdAt ? -1 : 0);
+        });
+        var exIcon = ex.icon || kdGroupIcon(ex.group);
+        sections.push(h('h2', { class: 'section-title kd-exam-sec' },
+          h('a', { href: '#/kho-de/' + encodeURIComponent(ex.id) }, exIcon + ' ' + ex.name),
+          h('span', { class: 'muted small' }, ' (' + list.length + ' đề)')
+        ));
+        sections.push(h('div', { class: 'panel kd-paper-list' }, list.map(function (p) {
+          return kdPaperCard(p, data, examMap, '', reload);
+        })));
+      });
+
+      var titleText = gradeStr ? ('📝 Đề phù hợp Lớp ' + gradeStr) : ('🔍 Kết quả tìm kiếm: "' + qRaw + '"');
+      var subText = matched.length ? ('Tìm thấy ' + matched.length + ' đề.') : '';
+      fill(app,
+        h('a', { href: '#/kho-de', class: 'back' }, '← Kho đề'),
+        pageHead(titleText, subText),
+        kdTopBar(gradeStr, qRaw),
+        sections.length ? sections : h('div', { class: 'panel empty' },
+          h('p', { class: 'muted' }, gradeStr ? ('Chưa có đề nào cho Lớp ' + gradeStr + '.') : ('Không tìm thấy đề nào khớp "' + qRaw + '".'))
+        )
+      );
+      return;
+    }
+
+    // 3. Trang chủ Kho đề (#/kho-de)
+    var countByExam = {};
+    papers.forEach(function (p) {
+      countByExam[p.examId] = (countByExam[p.examId] || 0) + 1;
+    });
+
+    var byGroup = {};
+    exams.forEach(function (ex) {
+      var g = ex.group || 'Khác';
+      (byGroup[g] = byGroup[g] || []).push(ex);
+    });
+    var groupNames = Object.keys(byGroup).sort(function (a, b) {
+      var oa = kdGroupOrder(a);
+      var ob = kdGroupOrder(b);
+      if (oa !== ob) return oa - ob;
+      return a.localeCompare ? a.localeCompare(b, 'vi') : (a < b ? -1 : (a > b ? 1 : 0));
+    });
+
+    var addExamBtn = data.canEdit ? h('button', {
+      class: 'btn',
+      onclick: function () {
+        kdExamModal(null, existingGroups, function () { reload(); });
+      }
+    }, '＋ Kỳ thi') : null;
+
+    var contentEls = [];
+    if (!groupNames.length) {
+      contentEls.push(h('div', { class: 'panel empty' },
+        h('p', { class: 'muted' }, data.canEdit ? 'Bấm ＋ Kỳ thi để bắt đầu.' : 'Thầy chưa đăng đề nào. Quay lại sau nhé!')
+      ));
+    } else {
+      groupNames.forEach(function (gName) {
+        var gIcon = kdGroupIcon(gName);
+        var list = byGroup[gName];
+        contentEls.push(h('h2', { class: 'section-title' }, gIcon + ' ' + gName));
+        contentEls.push(h('div', { class: 'kd-grid' }, list.map(function (ex) {
+          var ic = ex.icon || gIcon;
+          var n = countByExam[ex.id] || 0;
+          var shortDesc = kdClipText(ex.description, 90);
+          return h('a', {
+            href: '#/kho-de/' + encodeURIComponent(ex.id),
+            class: 'kd-exam' + (ex.hidden ? ' kd-hidden' : '')
+          },
+            h('div', { class: 'kd-exam-top' },
+              h('span', { class: 'kd-exam-ic', 'aria-hidden': 'true' }, ic),
+              ex.hidden ? h('span', { class: 'kd-badge-hidden' }, 'Đang ẩn') : null
+            ),
+            h('h3', { class: 'kd-exam-name' }, ex.name),
+            h('p', { class: 'kd-exam-count muted small' }, n + ' đề'),
+            shortDesc ? h('p', { class: 'kd-exam-short muted small' }, shortDesc) : null
+          );
+        })));
+      });
+    }
+
+    fill(app,
+      pageHead('📝 Kho đề thi', 'Đề thi quốc tế, tuyển sinh, kiểm tra định kỳ và ôn tập theo chủ đề. Xem trực tiếp hoặc tải về.', addExamBtn),
+      kdTopBar('', ''),
+      contentEls
     );
   }
 
