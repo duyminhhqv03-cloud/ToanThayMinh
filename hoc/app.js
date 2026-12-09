@@ -1863,6 +1863,7 @@
   /* ═════════ Trang khóa học: chủ đề → tài liệu, luyện tập, bài tập ═════════ */
 
   var courseFilter = 'all';
+  var courseTopicOpen = {}; // mã lớp → chủ đề đang mở ở thẻ Chủ đề (không có = hiện danh sách chủ đề)
   var courseBranch = {};
 
   /** Nhánh đang chọn của khóa c (nhớ trong bộ nhớ và localStorage, mặc định nhánh đầu). */
@@ -1973,13 +1974,25 @@
       }));
     }
 
-    // 4 thẻ: Bài tập về nhà · Tài liệu · Luyện tập · Bảng sao
+    // Các thẻ: Chủ đề (tài liệu + luyện tập gom theo chủ đề) · Bài tập về nhà · Bảng sao · Học sinh
+    function topicGroups() {
+      var items = [];
+      d.docs.filter(inBranch).forEach(function (x) { items.push({ kind: 'doc', x: x }); });
+      d.quizzes.filter(inBranch).forEach(function (x) { items.push({ kind: 'quiz', x: x }); });
+      var labels = topicLabels(items.map(function (it) { return it.x.topic; }));
+      var groups = {};
+      items.forEach(function (it) {
+        var t = it.x.topic ? labels[topicKey(it.x.topic)] : NO_TOPIC;
+        (groups[t] = groups[t] || []).push(it);
+      });
+      return groups;
+    }
+
     function drawFilters() {
-      var nDoc = d.docs.filter(inBranch).length;
-      var nQuiz = d.quizzes.filter(inBranch).length;
+      var nTopic = Object.keys(topicGroups()).length;
       var nHw = d.assignments.filter(inBranch).length;
-      if (courseFilter !== 'hw' && courseFilter !== 'doc' && courseFilter !== 'quiz') courseFilter = nHw || (!nDoc && !nQuiz) ? 'hw' : nDoc ? 'doc' : 'quiz';
-      var filters = [['hw', 'Bài tập về nhà', nHw], ['doc', 'Tài liệu', nDoc], ['quiz', 'Luyện tập', nQuiz]];
+      if (courseFilter !== 'hw' && courseFilter !== 'topic') courseFilter = nTopic || !nHw ? 'topic' : 'hw';
+      var filters = [['topic', 'Chủ đề', nTopic], ['hw', 'Bài tập về nhà', nHw]];
       fill(chipBar, filters.map(function (f) {
         return h('button', { type: 'button', role: 'tab', 'aria-selected': courseFilter === f[0] ? 'true' : 'false', class: 'seg-tab' + (courseFilter === f[0] ? ' active' : ''), onclick: function () { courseFilter = f[0]; drawFilters(); drawContent(); } },
           f[1], f[2] ? h('span', { class: 'seg-n' }, String(f[2])) : null);
@@ -1989,40 +2002,53 @@
     }
 
     function drawContent() {
-      var showHw = courseFilter === 'hw';
-      var showTopics = courseFilter !== 'hw';
-      var hws = showHw ? d.assignments.filter(inBranch) : [];
-      var items = [];
-      if (courseFilter === 'all' || courseFilter === 'doc') d.docs.filter(inBranch).forEach(function (x) { items.push({ kind: 'doc', x: x }); });
-      if (courseFilter === 'all' || courseFilter === 'quiz') d.quizzes.filter(inBranch).forEach(function (x) { items.push({ kind: 'quiz', x: x }); });
-      if (!items.length && !hws.length) {
-        fill(content, h('div', { class: 'panel empty' },
-          h('p', null, { hw: 'Chưa có bài tập về nhà', doc: 'Chưa có tài liệu', quiz: 'Chưa có bài luyện tập' }[courseFilter] + (branches.length ? ' trong nhánh ' + curBranch + '.' : '.')),
-          edit ? h('p', { class: 'muted' }, 'Bấm nút "Thêm" ở đầu trang để thêm.') : null));
+      if (courseFilter === 'hw') {
+        var hws = d.assignments.filter(inBranch);
+        if (!hws.length) {
+          fill(content, h('div', { class: 'panel empty' },
+            h('p', null, 'Chưa có bài tập về nhà' + (branches.length ? ' trong nhánh ' + curBranch + '.' : '.')),
+            edit ? h('p', { class: 'muted' }, 'Bấm nút "Thêm" ở đầu trang để thêm.') : null));
+          return;
+        }
+        fill(content, weekGroups(hws, edit));
         return;
       }
-      // Bài tập về nhà gom theo tuần (Thứ 2 – Chủ nhật); chủ đề chỉ gồm tài liệu và luyện tập.
-      var parts = [];
-      if (hws.length) parts.push(weekGroups(hws, edit));
-      if (showTopics && items.length) {
-        var groups = {};
-        var labels = topicLabels(items.map(function (it) { return it.x.topic; }));
-        items.forEach(function (it) {
-          var t = it.x.topic ? labels[topicKey(it.x.topic)] : NO_TOPIC;
-          (groups[t] = groups[t] || []).push(it);
-        });
-        var order = { quiz: 0, doc: 1 };
-        parts.push(Object.keys(groups).sort(topicSort).map(function (t) {
-          var list = groups[t].sort(function (a, b) { return order[a.kind] - order[b.kind]; });
-          return h('details', { class: 'topic', open: true },
-            h('summary', null, h('span', { class: 'topic-name' }, t), h('span', { class: 'topic-count' }, list.length + ' mục')),
-            h('div', { class: 'topic-items' }, list.map(function (it) {
-              if (it.kind === 'doc') return docRow(it.x, c, d.topics, reload);
-              return quizRow(it.x, edit);
-            })));
-        }));
+      var groups = topicGroups();
+      var names = Object.keys(groups).sort(topicSort);
+      if (!names.length) {
+        fill(content, h('div', { class: 'panel empty' },
+          h('p', null, 'Chưa có chủ đề nào' + (branches.length ? ' trong nhánh ' + curBranch + '.' : '.')),
+          edit ? h('p', { class: 'muted' }, 'Bấm nút "Thêm" ở đầu trang để thêm tài liệu hoặc bài luyện tập.') : null));
+        return;
       }
-      fill(content, parts);
+      var open = courseTopicOpen[c.id];
+      if (open && !groups[open]) { open = null; delete courseTopicOpen[c.id]; }
+      if (!open) {
+        // Danh sách chủ đề: mỗi chủ đề là một thẻ, bấm vào để xem tài liệu và luyện tập.
+        fill(content, h('div', { class: 'topic-grid' }, names.map(function (t) {
+          var list = groups[t];
+          var nDoc = list.filter(function (it) { return it.kind === 'doc'; }).length;
+          var quizzes = list.filter(function (it) { return it.kind === 'quiz'; });
+          var parts = [];
+          if (nDoc) parts.push(nDoc + ' tài liệu');
+          if (quizzes.length) parts.push(quizzes.length + ' luyện tập');
+          var done = quizzes.filter(function (it) { var q = it.x; return q.my || (q.myFlash && (q.myFlash.flips || q.myFlash.bestMatchMs)); }).length;
+          return h('button', { type: 'button', class: 'topic-card', onclick: function () { courseTopicOpen[c.id] = t; drawContent(); window.scrollTo(0, 0); } },
+            h('span', { class: 'topic-card-name' }, t),
+            h('span', { class: 'topic-card-meta' }, parts.join(' · ')),
+            !edit && quizzes.length ? h('span', { class: 'pill ' + (done === quizzes.length ? 'p-done' : done ? 'p-wait' : 'p-todo') }, 'Đã làm ' + done + '/' + quizzes.length) : null,
+            h('span', { class: 'chev' }, '›'));
+        })));
+        return;
+      }
+      // Trang một chủ đề: tài liệu trước, luyện tập sau.
+      var docs = groups[open].filter(function (it) { return it.kind === 'doc'; });
+      var qs = groups[open].filter(function (it) { return it.kind === 'quiz'; });
+      fill(content,
+        h('button', { type: 'button', class: 'back topic-back', onclick: function () { delete courseTopicOpen[c.id]; drawContent(); } }, '← Tất cả chủ đề'),
+        h('h2', { class: 'topic-title' }, open),
+        docs.length ? [sectionHead('Tài liệu'), h('div', { class: 'topic' }, h('div', { class: 'topic-items topic-flat' }, docs.map(function (it) { return docRow(it.x, c, d.topics, reload); })))] : null,
+        qs.length ? [sectionHead('Luyện tập'), h('div', { class: 'topic' }, h('div', { class: 'topic-items topic-flat' }, qs.map(function (it) { return quizRow(it.x, edit); })))] : null);
     }
 
     // Một nút "Thêm" mở danh sách: Bài tập về nhà / Luyện tập / Tài liệu
