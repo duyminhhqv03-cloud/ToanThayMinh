@@ -86,7 +86,7 @@
   }
 
   /* ── Trang bảng sao #/sao/<courseId> ── */
-  var period = 'all';
+  var period = 'month';
 
   function renderBoard(courseId) {
     var seq = T.getSeq();
@@ -115,23 +115,23 @@
 
     function drawTable() {
       var list = d.list.slice();
-      if (period === 'week') {
-        list.sort(function (a, b) { return b.week - a.week || b.stars - a.stars; });
-        list.forEach(function (o, i) { o._r = i > 0 && list[i - 1].week === o.week ? list[i - 1]._r : i + 1; });
+      if (period === 'week' || period === 'month') {
+        var pk = period;
+        list.sort(function (a, b) { return (b[pk] || 0) - (a[pk] || 0) || b.stars - a.stars; });
+        list.forEach(function (o, i) { o._r = i > 0 && (list[i - 1][pk] || 0) === (o[pk] || 0) ? list[i - 1]._r : i + 1; });
       } else {
         list.forEach(function (o) { o._r = o.rank; });
       }
       var tabs = h('div', { class: 'chips filter' },
-        [['all', 'Cả kỳ'], ['week', 'Tuần này (từ ' + dmy(d.weekStart) + ')']].map(function (p) {
-          return h('button', { class: 'chip-btn' + (period === p[0] ? ' active' : ''), onclick: function () { period = p[0]; drawTable(); } }, p[1]);
-        }));
+        h('b', null, 'Bảng sao tháng ' + monthNum(d.month)),
+        h('span', { class: 'muted small' }, ' · tính từ ' + dmy(d.monthStart) + ', sang tháng mới sẽ tính lại từ đầu'));
       if (!list.length) {
         fill(tableBox, tabs, h('div', { class: 'panel empty' }, h('p', null, 'Lớp chưa có học sinh.')));
         return;
       }
       var rows = list.map(function (o) {
         var isMe = me && o.username === me.username;
-        var val = period === 'week' ? o.week : o.stars;
+        var val = period === 'week' ? o.week : period === 'month' ? (o.month || 0) : o.stars;
         var cb = edit ? h('input', { type: 'checkbox', checked: !!picked[o.username], 'aria-label': 'Chọn ' + o.fullName }) : null;
         if (cb) {
           cb.addEventListener('click', function (e) { e.stopPropagation(); });
@@ -144,7 +144,7 @@
           av(o, 36) || h('span'),
           h('span', { class: 'star-name' }, h('span', { class: 'star-name-t' }, o.fullName, isMe ? ' (em)' : ''), badgeIcons(o.badges, 4)),
           h('span', { class: 'star-fire small', title: 'Số tuần liền nộp đủ bài đúng hạn' }, o.streak ? '🔥 ' + o.streak : ''),
-          h('span', { class: 'star-val' }, starText(period === 'week' && val > 0 ? '+' + val : val)));
+          h('span', { class: 'star-val' }, starText(period !== 'all' && val > 0 ? '+' + val : val)));
         if (canOpen) row.addEventListener('click', function () { detailDialog(c, o, function () { renderBoard(c.id); }); });
         return row;
       });
@@ -166,6 +166,7 @@
           h('a', { class: 'btn btn-sm' + (edit ? ' btn-ghost' : ''), href: '#/thach-dau/' + encodeURIComponent(c.id) }, edit ? '⚔️ Các trận thách đấu' : '⚔️ Thách đấu'),
           meRow ? h('a', { class: 'btn btn-sm btn-ghost', href: '#/nhan-vat' }, '🧑‍🎨 Nhân vật') : null)),
       goalBox(c, d.goal),
+      monthHonorBox(d),
       honorBox(d.honor),
       tableBox,
       rulesBox());
@@ -193,6 +194,28 @@
         reached ? '🎉 Cả lớp đã đạt mục tiêu! ' : '',
         'Đã nộp ', h('b', null, g.done + '/' + g.total), ' bài (' + pct + '%)',
         g.reward ? ' · Phần thưởng: ' : '', g.reward ? h('b', null, g.reward) : null));
+  }
+
+  /** 'yyyy-MM' → số tháng (1–12). */
+  function monthNum(key) {
+    return key ? String(Number(String(key).split('-')[1])) : '';
+  }
+
+  /** Vinh danh tháng trước: 3 bạn nhiều sao nhất (bảng tháng đã về 0 sang tháng mới). */
+  function monthHonorBox(d) {
+    var items = d.monthHonor || [];
+    if (!items.length) return null;
+    return h('div', { class: 'panel star-honor' },
+      h('b', null, '🏆 Vô địch tháng ' + monthNum(d.lastMonth)),
+      h('div', { class: 'star-honor-cols' },
+        h('div', { class: 'star-honor-col' },
+          items.map(function (o, i) {
+            return h('div', { class: 'star-honor-row' },
+              h('span', null, MEDAL[i]),
+              av(o, 30) || h('span'),
+              h('span', { class: 'star-honor-name' }, o.fullName),
+              h('b', null, '⭐ ' + o.stars));
+          }))));
   }
 
   function weekRange(iso) {
