@@ -1188,13 +1188,10 @@
       if (parts[1] === 'tim') return renderKhoDe({ q: parts.slice(2).join('/') });
       return renderKhoDe({ exam: parts[1], focus: parts[2] || '' });
     }
-    if (parts[0] === 'tai-lieu-mien-phi') {
-      window.scrollTo(0, 0);
-      return renderFreeDocs(parts[1]);
-    }
-    if (parts[0] === 'tai-lieu' && parts[1]) {
-      window.scrollTo(0, 0);
-      return renderFreeDocs('', parts[1]);
+    // Trang Tài liệu miễn phí cũ đã gộp vào Kho đề (12/2026): link cũ chuyển sang Kho đề.
+    if (parts[0] === 'tai-lieu-mien-phi' || parts[0] === 'tai-lieu') {
+      location.replace('#/kho-de');
+      return;
     }
     if (!token) return renderLogin();
     if (!me) return boot();
@@ -1297,7 +1294,6 @@
           h('a', { href: '../', class: 'nav-link nav-home-link' }, '← Trang chủ'),
           h('a', { href: '#/muc-luc', class: 'nav-link' }, '📚 Các lớp'),
           h('a', { href: '#/kho-de', class: 'nav-link' }, '📝 Kho đề'),
-          h('a', { href: '#/tai-lieu-mien-phi', class: 'nav-link' }, '🎁 Tài liệu miễn phí'),
           h('a', { href: '#/tro-choi', class: 'nav-link' }, '🎮 Trò chơi')
         ),
         h('details', { class: 'user-menu guest-menu' },
@@ -1306,7 +1302,6 @@
             h('a', { href: '../', class: 'nav-home-link', onclick: guestClose }, '← Trang chủ'),
             h('a', { href: '#/muc-luc', onclick: guestClose }, '📚 Các lớp'),
             h('a', { href: '#/kho-de', onclick: guestClose }, '📝 Kho đề'),
-            h('a', { href: '#/tai-lieu-mien-phi', onclick: guestClose }, '🎁 Tài liệu miễn phí'),
             h('a', { href: '#/tro-choi', onclick: guestClose }, '🎮 Trò chơi')
           )
         ),
@@ -1321,7 +1316,6 @@
       return [
         me.role === 'student' ? h('button', { onclick: function (e) { closeMenu(e); go('#/nhan-vat'); } }, 'Nhân vật của em') : null,
         h('button', { class: 'menu-mobile', onclick: function (e) { closeMenu(e); go('#/kho-de'); } }, 'Kho đề'),
-        h('button', { class: 'menu-mobile', onclick: function (e) { closeMenu(e); go('#/tai-lieu-mien-phi'); } }, 'Tài liệu miễn phí'),
         me.role === 'admin' ? h('button', { onclick: function (e) { closeMenu(e); startDemo(); } }, 'Xem thử như học sinh') : null,
         isDemo() ? null : h('button', { onclick: function (e) { closeMenu(e); changePassword(); } }, 'Đổi mật khẩu'),
         h('button', { onclick: logout }, isDemo() ? 'Về tài khoản admin' : 'Đăng xuất')
@@ -1347,7 +1341,6 @@
         sideLink('ung-dung', '#/ung-dung', 'grid', 'Ứng dụng'),
         me.role === 'student' ? sideLink('sao', '#/sao', 'star', 'Sao của em') : null,
         sideLink('kho-de', '#/kho-de', 'file', 'Kho đề'),
-        sideLink('tai-lieu', '#/tai-lieu-mien-phi', 'gift', 'Tài liệu miễn phí'),
         laGiaoVien ? h('div', { class: 'side-group' }, 'Quản lý') : null,
         laGiaoVien ? sideLink('sao', '#/sao', 'star', 'Bảng sao') : null,
         me.role === 'admin' ? sideLink('hoc-phi', '#/hoc-phi', 'money', 'Học phí') : null,
@@ -1392,7 +1385,6 @@
     if (p === 'ung-dung' || p === 'tro-choi' || p === 'dau' || p === 'dau-host' || p === 'dau-demo' || p === 'thach-dau') return 'ung-dung';
     if (p === 'sao' || p === 'nhan-vat') return 'sao';
     if (p === 'kho-de') return 'kho-de';
-    if (p === 'tai-lieu-mien-phi' || p === 'tai-lieu') return 'tai-lieu';
     return p;
   }
 
@@ -1556,9 +1548,7 @@
           h('div', { class: 'login-free-links' },
             h('a', { href: '#/muc-luc', class: 'small muted' }, '📚 Xem các lớp và chủ đề bài học'),
             h('span', { class: 'muted small' }, ' · '),
-            h('a', { href: '#/kho-de', class: 'small muted' }, '📝 Kho đề thi'),
-            h('span', { class: 'muted small' }, ' · '),
-            h('a', { href: '#/tai-lieu-mien-phi', class: 'small muted' }, '🎁 Kho tài liệu miễn phí')
+            h('a', { href: '#/kho-de', class: 'small muted' }, '📝 Kho đề thi')
           )
         ))));
     u.focus();
@@ -2111,7 +2101,6 @@
       : fileButtons(doc.title, { mimeType: doc.mimeType, name: doc.fileName }, 'doc:' + doc.id, fetcher);
     if (edit) {
       actions.push(rowMenu([
-        doc.free ? ['🔗 Chép link chia sẻ', function () { shareFreeDoc(doc); }] : null,
         ['Sửa tên / chủ đề', function () { docForm(c, topics, doc, reload); }],
         ['Xóa tài liệu', function () {
           confirmBox('Xóa tài liệu?', 'Tài liệu "' + doc.title + '" sẽ bị xóa khỏi khóa học. File gốc được chuyển vào Thùng rác của Google Drive.', 'Xóa', function () {
@@ -2292,8 +2281,9 @@
       field('Tiêu đề', title),
       field('Chủ đề', ti, 'Chọn chủ đề có sẵn hoặc gõ tên chủ đề mới.'),
       field('Mô tả', desc),
-      h('div', { class: 'field' },
-        h('label', { class: 'check' }, free, '🎁 Miễn phí – ai cũng xem được (hiện trong Kho tài liệu miễn phí)')));
+      // Ô Miễn phí: chỉ còn hiện với tài liệu cũ đang để Miễn phí (để bỏ tích). Đề/tài liệu công khai nay đăng ở Kho đề.
+      doc && doc.free ? h('div', { class: 'field' },
+        h('label', { class: 'check' }, free, '🎁 Miễn phí – khách xem được trong Mục lục các lớp')) : null);
 
     modal(doc ? 'Sửa tài liệu' : 'Thêm tài liệu', body, function (close) {
       var ok = h('button', { class: 'btn' }, doc ? 'Lưu' : 'Đăng tài liệu');
@@ -2469,204 +2459,6 @@
 
     drawBranchTabs();
     drawBranchItems();
-  }
-
-  /* ═════════ Kho tài liệu miễn phí ═════════ */
-
-  /** Giáo viên/quản trị: các lớp được thêm/sửa tài liệu ngay trong Kho. */
-  function freeEditCourses() {
-    if (!me || me.role === 'student') return [];
-    return (coursesCache || []).filter(function (c) { return c.canEdit; });
-  }
-
-  /** Link chia sẻ một tài liệu miễn phí: điện thoại mở bảng chia sẻ (Zalo, Messenger…), máy tính chép link. */
-  function shareFreeDoc(d) {
-    var url = location.href.split('#')[0] + '#/tai-lieu/' + encodeURIComponent(d.id);
-    if (navigator.share && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-      navigator.share({ title: d.title, text: d.title + ' – tài liệu miễn phí của Toán Thầy Minh', url: url }).catch(function () {});
-      return;
-    }
-    copy(url, 'Đã chép link. Dán vào Zalo / Facebook để gửi.');
-  }
-
-  var freeAutoOpened = {};
-
-  function renderFreeDocs(courseId, focusId) {
-    if (!viewCache['freeDocs']) fill(app, loading());
-    showCached('freeDocs', function () {
-      var job = api('freeDocs');
-      if (!me || me.role === 'student') return job;
-      return Promise.all([job, getCourses().catch(function () { return []; })]).then(function (r) { return r[0]; });
-    }, function (d) {
-      drawFreeDocs(d.docs || [], courseId, focusId);
-    }, function (e) {
-      fill(app, errorBox(e.message, function () { renderFreeDocs(courseId, focusId); }));
-    });
-  }
-
-  function drawFreeDocs(docs, courseId, focusId) {
-    var editable = freeEditCourses();
-    var editMap = {};
-    editable.forEach(function (c) { editMap[c.id] = c; });
-    var reload = function () {
-      delete viewCache['freeDocs'];
-      renderFreeDocs(courseId, focusId);
-    };
-    var topicsOf = function (cId) {
-      return docs.filter(function (d) { return d.courseId === cId; }).map(function (d) { return d.topic; }).filter(Boolean);
-    };
-    var addBtn = null;
-    if (editable.length) {
-      addBtn = h('button', {
-        class: 'btn', onclick: function () {
-          var c = editMap[courseId] || editable[0];
-          docForm(c, topicsOf(c.id), null, function () {
-            delete viewCache['course:' + c.id];
-            reload();
-          }, { courses: editable, free: true });
-        }
-      }, '＋ Thêm tài liệu miễn phí');
-    }
-    function docItem(d) {
-      var kind = d.type === 'link' ? (/youtu\.?be/i.test(d.url) ? ['VIDEO', 'k-video'] : ['LINK', 'k-link']) : fileKind(d.mimeType, d.fileName);
-      var fetcher = function () { return api('freeFile', { id: d.id }); };
-      var actions = d.type === 'link'
-        ? [h('a', { class: 'btn btn-sm', href: d.url, target: '_blank', rel: 'noopener' }, 'Mở link')]
-        : fileButtons(d.title, { mimeType: d.mimeType, name: d.fileName }, 'free:' + d.id, fetcher);
-      actions.push(h('button', { class: 'btn btn-sm btn-ghost', title: 'Lấy link gửi tài liệu này', onclick: function () { shareFreeDoc(d); } }, '🔗 Chia sẻ'));
-      var ec = editMap[d.courseId];
-      if (ec) {
-        actions.push(rowMenu([
-          ['Sửa tên / chủ đề / Miễn phí', function () {
-            docForm(ec, topicsOf(ec.id), d, function () {
-              delete viewCache['course:' + ec.id];
-              reload();
-            });
-          }],
-          ['Xóa tài liệu', function () {
-            confirmBox('Xóa tài liệu?', 'Tài liệu "' + d.title + '" sẽ bị xóa khỏi lớp ' + (d.courseName || '') + ' và khỏi Kho. File gốc được chuyển vào Thùng rác của Google Drive.', 'Xóa', function () {
-              return api('deleteDoc', { id: d.id }).then(function () {
-                toast('Đã xóa tài liệu.', 'success');
-                delete viewCache['course:' + ec.id];
-                reload();
-              });
-            });
-          }, true]
-        ]));
-      }
-      var meta = [fmtDate(d.uploadedAt), d.type === 'file' ? fmtSize(d.size) : null].filter(Boolean).join(' · ');
-      return h('article', { class: 'item' },
-        h('span', { class: 'kind ' + kind[1] }, kind[0]),
-        h('div', { class: 'item-main' },
-          h('h3', null, d.title),
-          d.description ? h('p', { class: 'item-desc' }, d.description) : null,
-          h('p', { class: 'item-meta' }, meta)
-        ),
-        h('div', { class: 'item-actions' }, actions)
-      );
-    }
-
-    var courseSeen = {};
-    var coursesList = [];
-    docs.forEach(function (d) {
-      if (!courseSeen[d.courseId]) {
-        courseSeen[d.courseId] = true;
-        coursesList.push({ id: d.courseId, name: d.courseName || d.courseId, grade: d.courseGrade || '' });
-      }
-    });
-
-    var chips = null;
-    if (coursesList.length > 0) {
-      var allChip = h('a', {
-        href: '#/tai-lieu-mien-phi',
-        class: 'ml-chip' + (!courseId ? ' active' : '')
-      }, 'Tất cả');
-      var courseChips = coursesList.map(function (c) {
-        var on = courseId === c.id;
-        var col = courseColor(c.id);
-        return h('a', {
-          href: '#/tai-lieu-mien-phi/' + encodeURIComponent(c.id),
-          class: 'ml-chip' + (on ? ' active' : ''),
-          style: on ? ('--c:' + col) : ''
-        }, c.name + (c.grade ? ' · ' + c.grade : ''));
-      });
-      chips = h('div', { class: 'ml-chips' }, [allChip].concat(courseChips));
-    }
-
-    var content = h('div');
-    if (!docs.length) {
-      fill(content, h('div', { class: 'panel empty' },
-        h('p', { class: 'muted' }, 'Thầy cô chưa chia sẻ tài liệu miễn phí nào. Quay lại sau nhé!')));
-    } else {
-      var filtered = courseId ? docs.filter(function (d) { return d.courseId === courseId; }) : docs;
-      if (!filtered.length) {
-        fill(content, h('div', { class: 'panel empty' },
-          h('p', { class: 'muted' }, 'Chưa có tài liệu miễn phí nào cho lớp này.')));
-      } else {
-        var byCourse = {};
-        var courseOrder = [];
-        filtered.forEach(function (d) {
-          if (!byCourse[d.courseId]) {
-            byCourse[d.courseId] = [];
-            courseOrder.push(d.courseId);
-          }
-          byCourse[d.courseId].push(d);
-        });
-
-        var sections = [];
-        courseOrder.forEach(function (cId) {
-          var cDocs = byCourse[cId];
-          var cName = (cDocs[0] && cDocs[0].courseName) || cId;
-          var cGrade = (cDocs[0] && cDocs[0].courseGrade) || '';
-          sections.push(h('h2', { class: 'section-title' }, cName + (cGrade ? ' · ' + cGrade : '')));
-
-          var labels = topicLabels(cDocs.map(function (d) { return d.topic; }));
-          var byTopic = {};
-          cDocs.forEach(function (d) {
-            var t = d.topic ? labels[topicKey(d.topic)] : NO_TOPIC;
-            (byTopic[t] = byTopic[t] || []).push(d);
-          });
-
-          var topicEls = Object.keys(byTopic).sort(topicSort).map(function (t) {
-            var topicDocs = byTopic[t];
-            var items = topicDocs.map(docItem);
-            return h('details', { class: 'topic', open: true },
-              h('summary', null,
-                h('span', { class: 'topic-name' }, t),
-                h('span', { class: 'topic-count' }, topicDocs.length + ' tài liệu')
-              ),
-              h('div', { class: 'topic-items' }, items)
-            );
-          });
-          sections.push(topicEls);
-        });
-        fill(content, sections);
-      }
-    }
-
-    // Mở từ link chia sẻ: tài liệu đó lên đầu, tự mở trình xem một lần (PDF, ảnh).
-    var focus = null;
-    if (focusId) {
-      var fd = docs.filter(function (d) { return d.id === focusId; })[0];
-      focus = fd
-        ? h('div', { class: 'panel free-focus' }, h('p', { class: 'muted small' }, '📌 Tài liệu được gửi cho bạn'), docItem(fd))
-        : h('div', { class: 'panel empty' }, h('p', { class: 'muted' }, 'Tài liệu này không còn được chia sẻ miễn phí. Xem các tài liệu khác bên dưới.'));
-      if (fd && fd.type === 'file' && viewable(fd.mimeType, fd.fileName) && !freeAutoOpened[fd.id]) {
-        freeAutoOpened[fd.id] = true;
-        openViewer(fd.title, 'free:' + fd.id, function () { return api('freeFile', { id: fd.id }); });
-      }
-    }
-
-    fill(app,
-      h('div', { class: 'page-head' },
-        h('h1', null, '🎁 Kho tài liệu miễn phí'),
-        h('p', { class: 'muted' }, 'Tài liệu thầy chọn chia sẻ miễn phí. Xem trực tiếp hoặc tải về, không cần tài khoản.'),
-        addBtn ? h('p', { class: 'free-tools' }, addBtn, h('span', { class: 'muted small' }, ' Chỉ giáo viên thấy nút này. Tài liệu thêm ở đây cũng hiện trong trang lớp.')) : null
-      ),
-      focus,
-      chips,
-      content
-    );
   }
 
   /* ═════════ Kho đề ═════════ */
