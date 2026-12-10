@@ -1571,7 +1571,7 @@
   // Danh sách lớp dạng nút nhỏ (Đấu cá nhân, Bảng sao): mỗi lớp một trang riêng
   function hubCourseLinks(box, prefix, onlyEdit) {
     getCourses().then(function (list) {
-      var cs = list.filter(function (c) { return !onlyEdit || c.canEdit; });
+      var cs = mergedCourses(list).filter(function (c) { return !onlyEdit || c.canEdit; });
       if (!cs.length) { fill(box, h('p', { class: 'muted small' }, 'Chưa có lớp nào.')); return; }
       fill(box, h('div', { class: 'hub-courses' }, cs.map(function (c) {
         return h('a', { class: 'hub-course', href: prefix + encodeURIComponent(c.id), style: '--c:' + courseColor(c.id) }, courseLabel2(c));
@@ -1613,6 +1613,44 @@
     if (demoCard) { demoCard.style.cursor = 'pointer'; demoCard.addEventListener('click', startDemo); }
   }
 
+  /* —— Lớp gộp thẻ: dữ liệu vẫn là hai lớp riêng, giao diện hiện một thẻ, lớp phụ là một tab của lớp chính —— */
+  var COURSE_TABS = { khtn5: { host: 'toankhtn5', tab: 'Science' } };
+
+  function findById(list, id) {
+    return (list || []).filter(function (x) { return x.id === id; })[0] || null;
+  }
+
+  /** Nhóm lớp chính + lớp phụ chứa lớp id; null nếu không gộp hoặc tài khoản không thấy đủ cả hai lớp. */
+  function courseGroup(list, id) {
+    var group = null;
+    Object.keys(COURSE_TABS).forEach(function (subId) {
+      var t = COURSE_TABS[subId];
+      if (id !== subId && id !== t.host) return;
+      var host = findById(list, t.host);
+      var sub = findById(list, subId);
+      if (host && sub) group = { host: host, sub: sub, tab: t.tab };
+    });
+    return group;
+  }
+
+  /** Danh sách lớp để hiển thị: bỏ thẻ lớp phụ, cộng số bài và tên tab vào thẻ lớp chính. */
+  function mergedCourses(list) {
+    return list.filter(function (c) {
+      var g = courseGroup(list, c.id);
+      return !g || g.host.id === c.id;
+    }).map(function (c) {
+      var g = courseGroup(list, c.id);
+      if (!g) return c;
+      var out = Object.assign({}, c);
+      ['assignmentCount', 'quizCount', 'docCount'].forEach(function (k) {
+        if (c[k] != null) out[k] = c[k] + (g.sub[k] || 0);
+      });
+      out.branches = (c.branches && c.branches.length ? c.branches : [c.name]).concat([g.tab]);
+      out.canEdit = c.canEdit || g.sub.canEdit;
+      return out;
+    });
+  }
+
   /* —— Lớp học (#/lop) —— */
   function renderClasses() {
     var grid = h('div', { class: 'class-grid' }, loading());
@@ -1622,7 +1660,7 @@
         fill(grid, h('div', { class: 'panel empty' }, h('p', null, 'Chưa được ghi danh vào lớp nào.'), h('p', { class: 'muted' }, 'Liên hệ ' + CONTACT + '.')));
         return;
       }
-      fill(grid, list.map(classCard));
+      fill(grid, mergedCourses(list).map(classCard));
     }, function (e) { fill(grid, errorBox(e.message, renderClasses)); });
   }
 
@@ -1651,7 +1689,7 @@
     var box = h('div', { class: 'class-grid' }, loading());
     fill(app, pageHead(me.role === 'student' ? 'Sao của em' : 'Bảng sao', 'Chọn lớp để xem bảng sao.'), box);
     getCourses().then(function (list) {
-      var cs = me.role === 'student' ? list : list.filter(function (c) { return c.canEdit; });
+      var cs = mergedCourses(list).filter(function (c) { return me.role === 'student' || c.canEdit; });
       if (cs.length === 1) { location.replace('#/sao/' + encodeURIComponent(cs[0].id)); return; }
       if (!cs.length) { fill(box, h('div', { class: 'panel empty' }, h('p', null, 'Chưa có lớp nào.'))); return; }
       fill(box, cs.map(function (c) {
@@ -1753,7 +1791,7 @@
         h('div', { class: 'home-side' },
           h('div', { class: 'card list-card' },
             h('h3', null, 'Lớp của em', h('a', { href: '#/lop' }, 'Tất cả')),
-            d.courses.slice(0, 6).map(classCard))))
+            mergedCourses(d.courses).slice(0, 6).map(classCard))))
     ];
   }
 
@@ -1761,8 +1799,9 @@
     var items = d.items || [];
     var ungraded = 0;
     items.forEach(function (i) { ungraded += (i.stats && i.stats.ungraded) || 0; });
-    var mine = d.courses.filter(function (c) { return c.canEdit; });
-    var classes = mine.length ? mine : d.courses;
+    var all = mergedCourses(d.courses);
+    var mine = all.filter(function (c) { return c.canEdit; });
+    var classes = mine.length ? mine : all;
     var students = h('span');
     var stats = h('div', { class: 'stat-grid' },
       statCard('check', 'rose', 'Bài chờ chấm', ungraded, items.length ? 'ở ' + items.length + ' bài tập' : 'Đã chấm hết', null),
@@ -1934,7 +1973,11 @@
   function renderCourse(id) {
     if (!viewCache['course:' + id]) fill(app, loading());
     showCached('course:' + id, function () {
-      return Promise.all([api('course', { courseId: id }), getCourses()]).then(function (res) { delete res[0].ok; return res[0]; });
+      return Promise.all([api('course', { courseId: id }), getCourses()]).then(function (res) {
+        delete res[0].ok;
+        res[0].group = courseGroup(res[1], id);
+        return res[0];
+      });
     }, drawCourse, function (e) {
       fill(app, h('a', { href: '#/', class: 'back' }, '← Tất cả khóa học'), errorBox(e.message, function () { renderCourse(id); }));
     });
@@ -1945,6 +1988,27 @@
     var edit = c.canEdit;
     var branches = c.branches || [];
     var curBranch = activeBranch(c);
+    // Lớp gộp thẻ (COURSE_TABS): thanh tab gồm các nhánh của lớp chính + tab của lớp phụ.
+    var group = d.group || null;
+    var onSub = !!group && c.id === group.sub.id;
+    var shown = group ? group.host : c; // tên, màu, khối của đầu trang
+    var tabs = branches;
+    if (group) tabs = (group.host.branches && group.host.branches.length ? group.host.branches : [group.host.name]).concat([group.tab]);
+    function curTab() {
+      if (onSub) return group.tab;
+      return curBranch || tabs[0];
+    }
+    function pickTab(b) {
+      if (group && (b === group.tab) !== onSub) {
+        // Đổi sang lớp kia: giữ nguyên thẻ đang xem (Chủ đề / Bài tập về nhà).
+        var to = b === group.tab ? group.sub.id : group.host.id;
+        if (to === group.host.id) setActiveBranch(to, b);
+        location.replace('#/khoa/' + encodeURIComponent(to));
+        return;
+      }
+      if (onSub) return;
+      curBranch = b; setActiveBranch(c.id, b); drawBranches(); drawFilters(); drawContent();
+    }
     // Sau khi sửa: vẽ lại ngay (kèm thay đổi đã biết, vd. tài liệu vừa xóa) rồi lấy dữ liệu mới ở phía sau.
     var reload = function (change) {
       if (change) change(d);
@@ -1958,18 +2022,18 @@
       return b === curBranch;
     }
 
-    var branchBar = branches.length ? h('div', { class: 'branch-tabs', role: 'tablist', style: '--c:' + courseColor(c.id) }) : null;
+    var branchBar = tabs.length ? h('div', { class: 'branch-tabs', role: 'tablist', style: '--c:' + courseColor(shown.id) }) : null;
     var content = h('div');
     var chipBar = h('div', { class: 'chips filter' });
 
     function drawBranches() {
       if (!branchBar) return;
-      fill(branchBar, branches.map(function (b) {
-        var on = b === curBranch;
+      fill(branchBar, tabs.map(function (b) {
+        var on = b === curTab();
         return h('button', {
           type: 'button', role: 'tab', 'aria-selected': on ? 'true' : 'false',
           class: 'branch-tab' + (on ? ' active' : ''),
-          onclick: function () { curBranch = b; setActiveBranch(c.id, b); drawBranches(); drawFilters(); drawContent(); }
+          onclick: function () { pickTab(b); }
         }, b);
       }));
     }
@@ -2066,13 +2130,13 @@
 
     fill(app,
       h('a', { href: '#/lop', class: 'back' }, '← Lớp học'),
-      h('div', { class: 'course-banner', style: '--c:' + courseColor(c.id) },
+      h('div', { class: 'course-banner', style: '--c:' + courseColor(shown.id) },
         h('div', null,
-          h('small', null, [c.grade].concat(branches).join(' · ')),
-          h('h1', null, c.name)),
+          h('small', null, [shown.grade].concat(tabs).join(' · ')),
+          h('h1', null, shown.name)),
         adds),
-      h('div', { class: 'seg-bar', role: 'tablist' }, chipBar),
       branchBar,
+      h('div', { class: 'seg-bar', role: 'tablist' }, chipBar),
       window.TTMLive ? window.TTMLive.courseBanner(c) : null,
       content);
     drawBranches();
