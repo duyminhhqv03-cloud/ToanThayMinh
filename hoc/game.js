@@ -2601,6 +2601,10 @@
             h('div', { class: 'game-gain-badge ' + (badgePositive ? 'ok' : 'bad') }, badgeText),
             (gType !== 'wager' && streak >= 2) ? h('div', { class: 'game-streak-pill' }, '🔥 Chuỗi ' + streak + ' câu đúng liên tiếp!') : null,
             !right && correctText ? h('p', { class: 'game-correct-note' }, 'Đáp án đúng: ', h('strong', null, T.mathNodes(correctText))) : null,
+            // So index để không hiện lời giải câu trước khi dữ liệu câu mới chưa tới.
+            rev && rev.explain && Number(rev.index) === Number(st.index)
+              ? h('div', { class: 'explain' }, h('strong', null, '💡 Lời giải: '), h('span', { class: 'prewrap' }, T.mathNodes(rev.explain)))
+              : null,
             h('div', { class: 'stats game-student-stats' },
               h('div', { class: 'stat' }, h('strong', null, T.fmtScore(currentEffectiveScore())), h('span', null, 'Tổng điểm')),
               h('div', { class: 'stat' }, h('strong', null, rank ? '#' + rank : '–'), h('span', null, 'Hạng hiện tại')),
@@ -4326,6 +4330,8 @@
             counts: counts,
             top: top
           };
+          // Lời giải gửi kèm khi công bố, để học sinh xem trên điện thoại.
+          if (item.explain) revealObj.explain = String(item.explain).slice(0, 3000);
 
           if (gameType === 'race' && window.TTMModes) {
             gameData.pos = window.TTMModes.raceStep(gameData && gameData.pos, teamOf, playersMap, ratioByUid);

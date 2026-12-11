@@ -891,6 +891,7 @@ code { background: var(--bg-alt); border: 1px solid var(--line); border-radius: 
 .game-short-form { justify-items: center; padding: 22px 18px; }
 .game-short-input { text-align: center; max-width: 100% !important; }
 
+.game-reveal-student .explain { text-align: left; margin-bottom: 12px; }
 .game-reveal-student.is-ok { border-color: #9fdcc6; background: #f6fcf9; }
 .game-reveal-student.is-bad { border-color: #f5c2b8; background: #fdf5f3; }
 .game-verdict-icon { font-size: 52px; line-height: 1; }
