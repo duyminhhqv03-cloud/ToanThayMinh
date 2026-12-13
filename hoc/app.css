@@ -3360,3 +3360,10 @@ body.demo-frame a.back {
 .topic-title { margin: 4px 0 12px; font-size: 22px; }
 .topic-flat { border-top: 0; }
 .topic-flat > .item:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+
+/* Giao bài cho một số học sinh */
+.who-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.who-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; margin-top: 8px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; max-height: 280px; overflow-y: auto; }
+.who-list[hidden] { display: none; }
+.who-choice .check, .who-list .check { display: flex; white-space: nowrap; }
+.who-choice input[type="radio"], .who-list input[type="checkbox"] { width: 16px; height: 16px; padding: 0; flex: none; margin: 0; }

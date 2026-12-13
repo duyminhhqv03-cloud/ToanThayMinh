@@ -2285,7 +2285,8 @@
       h('span', { class: 'kind k-hw' }, 'BÀI TẬP'),
       h('div', { class: 'item-main' },
         h('h3', null, a.title),
-        h('p', { class: 'item-meta' }, a.hidden ? h('span', { class: 'pill p-wait' }, '🔒 Chưa mở') : null, dueBadge(a.dueAt, done),
+        h('p', { class: 'item-meta' }, a.hidden ? h('span', { class: 'pill p-wait' }, '🔒 Chưa mở') : null,
+          a.assignedCount ? h('span', { class: 'pill p-blue' }, '👥 ' + a.assignedCount + ' HS') : null, dueBadge(a.dueAt, done),
           a.questionCount ? h('span', { class: 'muted small' }, ' ' + a.questionCount + ' câu' + (a.essayCount ? ' · ' + a.essayCount + ' tự luận' : ' · chấm tự động')) : null,
           a.topic ? h('span', { class: 'muted small' }, ' · ' + a.topic) : null)),
       h('div', { class: 'item-actions' }, right, h('span', { class: 'chev' }, '›')));
@@ -4397,6 +4398,40 @@
     }, function (e) { fill(app, errorBox(e.message, function () { renderAssignmentEditor(courseId, id); })); });
   }
 
+  /**
+   * Chọn người nhận bài khi giao bài mới: cả lớp (mặc định) hoặc một số học sinh.
+   * value(): null = cả lớp, mảng tên đăng nhập = chỉ những em được chọn. Đã giao rồi thì không đổi được.
+   */
+  function assignToPicker(students, onChange) {
+    var name = 'who-' + Math.random().toString(36).slice(2);
+    var allRb = h('input', { type: 'radio', name: name, checked: true });
+    var someRb = h('input', { type: 'radio', name: name });
+    var boxes = students.map(function (u) {
+      var cb = h('input', { type: 'checkbox', value: u.username });
+      cb.addEventListener('change', function () { count(); onChange(); });
+      return { u: u, cb: cb };
+    });
+    var countEl = h('span', { class: 'muted small' });
+    var list = h('div', { class: 'who-list', hidden: true }, boxes.map(function (b) {
+      return h('label', { class: 'check' }, b.cb, b.u.fullName);
+    }));
+    function picked() { return boxes.filter(function (b) { return b.cb.checked; }).map(function (b) { return b.u.username; }); }
+    function count() { countEl.textContent = someRb.checked ? ' · đã chọn ' + picked().length + '/' + boxes.length + ' em' : ''; }
+    function sync() { list.hidden = !someRb.checked; count(); onChange(); }
+    allRb.addEventListener('change', sync);
+    someRb.addEventListener('change', sync);
+    if (!students.length) return null;
+    return {
+      el: h('div', { class: 'field' }, h('span', null, 'Giao cho'),
+        h('div', { class: 'who-choice' },
+          h('label', { class: 'check' }, allRb, 'Cả lớp'),
+          h('label', { class: 'check' }, someRb, 'Chỉ một số học sinh'), countEl),
+        list,
+        h('p', { class: 'muted small' }, 'Học sinh không được chọn sẽ không thấy bài này. Giao rồi thì không đổi danh sách được.')),
+      value: function () { return someRb.checked ? picked() : null; }
+    };
+  }
+
   function drawAssignmentEditor(cd, ex) {
     var c = cd.course;
     if (!c.canEdit) return fill(app, errorBox('Bạn không có quyền giao bài cho khóa này.'));
@@ -4411,6 +4446,7 @@
     var maxField = field('Thang điểm (khi không có câu hỏi)', max);
     var hiddenCb = h('input', { type: 'checkbox', checked: !!(a && a.hidden) });
     hiddenCb.addEventListener('change', function () { dirty = true; });
+    var who = a ? null : assignToPicker(cd.students || [], function () { dirty = true; });
     var file = h('input', { type: 'file' });
     var removeFile = h('input', { type: 'checkbox' });
     var pickedFile = null;
@@ -4490,12 +4526,14 @@
       if (parsed.errors.length) return toast('Phần câu hỏi còn lỗi, xem danh sách phía trên phần xem trước.', 'error');
       var f = file.files[0] || pickedFile;
       if (f && f.size > MAX_BYTES) return toast('File đề quá lớn (tối đa 20 MB).', 'error');
+      if (who && who.value() && !who.value().length) return toast('Hãy chọn ít nhất một học sinh để giao bài.', 'error');
       var params = {
         courseId: c.id, id: a ? a.id : undefined, title: title.value.trim(), topic: ti[0].value.trim(),
         branch: br ? br.value : '',
         instructions: instr.value.trim(), maxScore: max.value,
         dueAt: due.value(),
         hidden: hiddenCb.checked,
+        assignedTo: who ? who.value() : undefined,
         removeFile: removeFile.checked,
         questions: parsed.questions, source: parsed.questions.length ? src.value : '',
         newImages: store.newImages(parsed.questions)
@@ -4509,7 +4547,7 @@
           coursesCache = null;
           delete viewCache['course:' + c.id];
           if (br) setActiveBranch(c.id, br.value);
-          var msg = a ? 'Đã lưu bài tập.' : hiddenCb.checked ? 'Đã đăng bài, chưa mở cho học sinh.' : 'Đã giao bài.';
+          var msg = a ? 'Đã lưu bài tập.' : hiddenCb.checked ? 'Đã đăng bài, chưa mở cho học sinh.' : who && who.value() ? 'Đã giao bài cho ' + who.value().length + ' học sinh.' : 'Đã giao bài.';
           if (r.regraded || r.skippedReturned) {
             var parts = [];
             if (r.regraded) parts.push('Đã chấm lại ' + r.regraded + ' bài theo đáp án mới.');
@@ -4528,6 +4566,7 @@
         h('div', { class: 'row' + (br ? '' : ' two') }, field('Tên bài tập', title), br ? field('Nhánh', br) : null, field('Chủ đề (không bắt buộc)', ti)),
         field('Lời dặn', instr),
         h('div', { class: 'field' }, h('span', null, 'Hạn nộp'), due.el),
+        who ? who.el : null,
         h('label', { class: 'check' }, hiddenCb, '🔒 Chưa mở cho học sinh (thầy cô bấm "Mở bài" trên trang bài tập khi muốn cho làm)'),
         maxField,
         field(a && a.file ? 'File đề (đang có: ' + a.file.name + ') — chọn file khác để thay' : 'File đề (PDF/Word/ảnh) cho học sinh xem và tải về', file),
@@ -5229,6 +5268,9 @@
     hideBtn.addEventListener('click', function () {
       confirmBox('Ẩn bài với học sinh?', 'Học sinh sẽ không thấy và không nộp được bài này cho đến khi thầy cô mở lại. Bài đã nộp vẫn được giữ.', 'Ẩn bài', function () { return setHidden(true, hideBtn); });
     });
+    var whoNote = d.assignedTo && d.assignedTo.length ? h('div', { class: 'panel mode-note' },
+      h('p', null, h('strong', null, '👥 Bài giao riêng cho ' + d.assignedTo.length + ' học sinh: '), d.assignedTo.join(', '),
+        '. Các em khác trong lớp không thấy bài này.')) : null;
     var hiddenNote = a.hidden ? h('div', { class: 'panel mode-note' },
       h('p', null, h('strong', null, '🔒 Bài này chưa mở. '), 'Học sinh chưa thấy bài trong lớp và không làm được. Bấm nút dưới đây khi muốn cho cả lớp làm.'),
       openBtn) : null;
@@ -5272,6 +5314,7 @@
 
     fill(app,
       assignmentHeader(d, tools),
+      whoNote,
       hiddenNote,
       hasQ ? h('details', { class: 'panel key-panel' },
         h('summary', null, 'Đề & đáp án (' + d.fullQuestions.length + ' câu)'),
