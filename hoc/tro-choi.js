@@ -409,6 +409,29 @@
       list.appendChild(card);
     });
 
+    // Mê cung giải mã: trang riêng hoc/me-cung/ (một file HTML, tự chơi, bảng xếp hạng trên máy)
+    list.insertBefore(h('article', { class: 'tc-card' },
+      h('div', { class: 'tc-card-top' },
+        h('div', { class: 'tc-card-icon' }, '🦊'),
+        h('div', { class: 'tc-card-heading' },
+          h('h2', null, 'Mê cung giải mã'),
+          h('p', { class: 'tc-card-desc' }, 'Dẫn cáo con qua 3 màn mê cung, giải toán Tổng – Tỉ để lấy mật mã mở cổng. Trả lời sai thì sói đuổi!')
+        )
+      ),
+      h('div', { class: 'tc-card-sections' },
+        h('div', { class: 'tc-sec-box' },
+          h('div', { class: 'tc-sec-header' },
+            h('span', { class: 'tc-badge tc-free' }, 'Free'),
+            h('span', { class: 'tc-sec-status' }, 'Chơi không cần đăng nhập')
+          ),
+          h('p', { class: 'small muted', style: 'margin: 4px 0 0;' }, 'Bảng xếp hạng Top 10 mỗi ngày (lưu trên máy đang chơi).')
+        )
+      ),
+      h('div', { class: 'tc-card-action' },
+        h('a', { href: 'me-cung/', class: 'btn btn-block' }, 'Chơi ngay')
+      )
+    ), list.firstChild);
+
     fill(app,
       h('div', { class: 'page-head' },
         h('h1', null, 'Trò chơi'),
