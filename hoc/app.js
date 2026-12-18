@@ -4645,7 +4645,7 @@
       return Promise.all([api('assignment', { id: id }), getCourses()]).then(function (res) { delete res[0].ok; res[0].fetchedAt = Date.now(); return res[0]; });
     }, function (d) {
       // Bài kiểm tra có giờ phụ thuộc giờ hiện tại → không dùng lại bản nhớ đệm lần sau.
-      if (d.exam) delete viewCache[key];
+      if (d.exam || d.liveExam) delete viewCache[key];
       if (d.canEdit) drawAssignmentTeacher(d); else drawAssignmentStudent(d);
     }, function (e) {
       fill(app, h('a', { href: '#/', class: 'back' }, '← Trang chủ'), errorBox(e.message, function () { renderAssignment(id); }));
@@ -5449,10 +5449,66 @@
       }));
     }
 
+    // Bài kiểm tra có giờ: bảng "ai đang làm bài", tự làm mới mỗi 15 giây.
+    var livePanel = d.liveExam ? h('div', { class: 'panel exam-live' }) : null;
+    function drawLive() {
+      if (!livePanel) return;
+      var now = Date.now() + (d.liveExam.now - d.fetchedAt);
+      var graceMs = d.liveExam.grace, durMs = d.liveExam.duration * 60000;
+      var rowsRun = [], rowsEnd = [], rowsNo = [], nDone = 0;
+      list.forEach(function (x) {
+        if (x.submission) { nDone++; return; }
+        var st = x.exam && new Date(x.exam.startedAt).getTime();
+        if (!st || isNaN(st)) { rowsNo.push(x); return; }
+        var left = st + durMs - now;
+        if (left + graceMs < 0) rowsEnd.push(x); else rowsRun.push({ x: x, left: left, st: st });
+      });
+      function mmss(ms) {
+        var t = Math.max(0, Math.ceil(ms / 1000)), m = Math.floor(t / 60), sec = t % 60;
+        return m + ':' + (sec < 10 ? '0' : '') + sec;
+      }
+      var runRows = rowsRun.map(function (r) {
+        var sv = r.x.exam.savedAt ? new Date(r.x.exam.savedAt).getTime() : 0;
+        return h('div', { class: 'student-row static' },
+          h('span', { class: 'avatar sm' }, initials(r.x.fullName)),
+          h('span', { class: 'student-name' }, r.x.fullName),
+          h('span', { class: 'muted small' }, 'bắt đầu ' + new Date(r.st).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) +
+            (sv ? ' · lưu nháp ' + Math.max(0, Math.round((now - sv) / 60000)) + ' phút trước' : ' · chưa lưu nháp')),
+          h('span', { class: 'pill p-wait' }, r.left > 0 ? 'còn ' + mmss(r.left) : 'nộp bù'));
+      });
+      fill(livePanel,
+        h('h3', null, '⏱ Đang làm bài'),
+        h('p', { class: 'muted small' }, '🟢 Đang làm ' + rowsRun.length + ' · ✅ Đã nộp ' + nDone + ' · ⚠️ Hết giờ chưa nộp ' + rowsEnd.length + ' · ⚪ Chưa bấm Bắt đầu ' + rowsNo.length +
+          ' (tự làm mới 15 giây/lần)'),
+        runRows.length ? h('div', { class: 'student-list' }, runRows) : h('p', { class: 'muted' }, 'Chưa có em nào đang làm bài.'),
+        rowsEnd.length ? h('p', { class: 'small' }, h('strong', null, 'Hết giờ chưa nộp: '), rowsEnd.map(function (x) { return x.fullName; }).join(', ')) : null,
+        rowsNo.length ? h('p', { class: 'small' }, h('strong', null, 'Chưa bấm Bắt đầu: '), rowsNo.map(function (x) { return x.fullName; }).join(', ')) : null,
+        h('button', { class: 'btn btn-sm btn-ghost', onclick: function () { refreshLive(); } }, '↻ Làm mới ngay'));
+    }
+    var refreshing = false;
+    function refreshLive() {
+      if (refreshing) return;
+      refreshing = true;
+      api('assignment', { id: a.id }).then(function (res) {
+        refreshing = false;
+        if (!res.students || !res.liveExam) return;
+        list = res.students; d.students = res.students; d.liveExam = res.liveExam; d.fetchedAt = Date.now();
+        drawLive(); drawList();
+      }, function () { refreshing = false; });
+    }
+    if (livePanel) {
+      var liveTimer = setInterval(function () {
+        if (!document.body.contains(livePanel)) { clearInterval(liveTimer); return; }
+        if (document.hidden) return;
+        refreshLive();
+      }, 15000);
+    }
+
     fill(app,
       assignmentHeader(d, tools),
       whoNote,
       hiddenNote,
+      livePanel,
       hasQ ? h('details', { class: 'panel key-panel' },
         h('summary', null, 'Đề & đáp án (' + d.fullQuestions.length + ' câu)'),
         h('div', { class: 'review' }, d.fullQuestions.map(function (x, i) {
@@ -5469,6 +5525,7 @@
       autoOnly && count(isUngraded) ? finalizeBar() : null,
       chipBar, listBox);
     drawList();
+    drawLive();
 
     /** Bài toàn trắc nghiệm / trả lời ngắn: chốt điểm máy chấm cho cả lớp một lần. */
     function finalizeBar() {

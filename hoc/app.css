@@ -3382,3 +3382,8 @@ body.demo-frame a.back {
 }
 .exam-bar .exam-clock { color: #7ef0c7; }
 .exam-bar .exam-clock.soon { color: #ffc27a; }
+
+/* Bảng "đang làm bài" của bài kiểm tra có giờ (thầy cô) */
+.exam-live h3 { margin: 0 0 6px; }
+.exam-live .student-row.static { cursor: default; }
+.exam-live .student-list { margin: 8px 0; }
