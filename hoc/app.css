@@ -3367,3 +3367,18 @@ body.demo-frame a.back {
 .who-list[hidden] { display: none; }
 .who-choice .check, .who-list .check { display: flex; white-space: nowrap; }
 .who-choice input[type="radio"], .who-list input[type="checkbox"] { width: 16px; height: 16px; padding: 0; flex: none; margin: 0; }
+
+/* Bài kiểm tra có giờ */
+.exam-box { margin: 6px 0 10px; padding: 10px 14px; border: 1px dashed #b9c6f0; border-radius: 12px; background: #f6f8ff; }
+.exam-panel h2 { margin: 0 0 10px; }
+.exam-facts { margin: 8px 0; padding-left: 20px; line-height: 1.8; }
+.exam-clock { font: 700 16px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .5px; color: #12201c; }
+.exam-clock.big { font-size: 22px; }
+.exam-clock.soon { color: #c0361b; }
+.exam-bar {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 10px;
+  margin: 0 0 12px; padding: 8px 14px; border-radius: 12px; background: #12201c; color: #b9cfc6; font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+}
+.exam-bar .exam-clock { color: #7ef0c7; }
+.exam-bar .exam-clock.soon { color: #ffc27a; }

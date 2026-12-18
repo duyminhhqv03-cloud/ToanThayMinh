@@ -497,7 +497,7 @@
   }
 
   /** Nhãn hạn nộp có màu theo độ gấp. done = đã nộp/không cần nhắc. */
-  function dueBadge(dueAt, done) {
+  function dueBadge(dueAt, done, label) {
     if (!dueAt) return h('span', { class: 'due' }, 'Không có hạn');
     var diff = new Date(dueAt).getTime() - Date.now();
     var cls = 'due';
@@ -506,6 +506,7 @@
       if (diff < 0) { cls += ' over'; prefix = 'Quá hạn · '; }
       else if (diff < 48 * 3600 * 1000) { cls += ' soon'; prefix = diff < 24 * 3600 * 1000 ? 'Sắp hết hạn · ' : 'Hạn '; }
     }
+    if (label) { prefix = diff < 0 ? 'Đã đóng đề · ' : label; cls = diff < 0 ? 'due over' : 'due'; }
     return h('span', { class: cls }, prefix + fmtDateTime(dueAt));
   }
 
@@ -556,7 +557,8 @@
    * nút nhanh hoặc lịch. Không dùng ô datetime-local (trên điện thoại hiện bánh xe cuộn khó chỉnh).
    * Trả về { el, value() → ISO hoặc '' khi không có hạn, onChange }.
    */
-  function deadlinePicker(iso, onChange) {
+  function deadlinePicker(iso, onChange, opts) {
+    opts = opts || {};
     var init = iso ? new Date(iso) : null;
     if (init && isNaN(init)) init = null;
     var day = init ? new Date(init) : null; // ngày đang chọn (giờ trong đối tượng này bỏ qua)
@@ -591,8 +593,8 @@
       if (!d) return;
       var left = d.getTime() - Date.now();
       note.className = 'dl-note' + (left <= 0 ? ' over' : left < 24 * 3600 * 1000 ? ' soon' : '');
-      note.textContent = left <= 0 ? 'Thời điểm này đã qua — học sinh nộp sẽ bị tính là nộp muộn.'
-        : 'Hạn nộp: ' + pad2(hh) + ':' + pad2(mm) + ' ' + WEEKDAYS[d.getDay()].toLowerCase() + ', ' + fmtDate(d) + ' · còn ' + leftWords(left);
+      note.textContent = left <= 0 ? (opts.pastNote || 'Thời điểm này đã qua — học sinh nộp sẽ bị tính là nộp muộn.')
+        : (opts.noteLabel || 'Hạn nộp') + ': ' + pad2(hh) + ':' + pad2(mm) + ' ' + WEEKDAYS[d.getDay()].toLowerCase() + ', ' + fmtDate(d) + ' · còn ' + leftWords(left);
     }
     function draw() {
       body.hidden = !on.checked;
@@ -683,10 +685,11 @@
     noteTimer = setInterval(function () { if (!el.isConnected) { clearInterval(noteTimer); return; } drawNote(); }, 30000);
 
     var el = h('div', { class: 'deadline' },
-      h('label', { class: 'check' }, on, 'Có hạn nộp'),
+      h('label', { class: 'check' }, on, opts.label || 'Có hạn nộp'),
       body);
     return {
       el: el,
+      setLabels: function (label, noteLabel) { opts.noteLabel = noteLabel; el.firstChild.lastChild.nodeValue = label; drawNote(); },
       value: function () { var d = current(); return d ? d.toISOString() : ''; }
     };
   }
@@ -2286,7 +2289,9 @@
       h('div', { class: 'item-main' },
         h('h3', null, a.title),
         h('p', { class: 'item-meta' }, a.hidden ? h('span', { class: 'pill p-wait' }, '🔒 Chưa mở') : null,
-          a.assignedCount ? h('span', { class: 'pill p-blue' }, '👥 ' + a.assignedCount + ' HS') : null, dueBadge(a.dueAt, done),
+          a.assignedCount ? h('span', { class: 'pill p-blue' }, '👥 ' + a.assignedCount + ' HS') : null,
+          a.duration ? h('span', { class: 'pill p-blue' }, '⏱ Kiểm tra ' + a.duration + ' phút' + (a.openAt ? ' · mở ' + fmtDateTime(a.openAt) : '')) : null,
+          a.duration && !a.dueAt ? null : dueBadge(a.dueAt, done, a.duration ? 'Đóng đề ' : null),
           a.questionCount ? h('span', { class: 'muted small' }, ' ' + a.questionCount + ' câu' + (a.essayCount ? ' · ' + a.essayCount + ' tự luận' : ' · chấm tự động')) : null,
           a.topic ? h('span', { class: 'muted small' }, ' · ' + a.topic) : null)),
       h('div', { class: 'item-actions' }, right, h('span', { class: 'chev' }, '›')));
@@ -4442,6 +4447,24 @@
     var instr = h('textarea', { rows: '2', maxlength: '5000', placeholder: 'Lời dặn, ví dụ: Làm hết các câu. Phần tự luận chụp ảnh rõ nét từng câu.' });
     instr.value = a ? a.instructions : '';
     var due = deadlinePicker(a ? a.dueAt : '', function () { dirty = true; });
+    // Bài kiểm tra có giờ: giờ mở đề + thời gian làm bài; "hạn nộp" thành giờ đóng đề.
+    var examCb = h('input', { type: 'checkbox', checked: !!(a && a.duration) });
+    var durIn = h('input', { type: 'number', min: '1', max: '300', step: '1', value: a && a.duration ? String(a.duration) : '40', inputmode: 'numeric' });
+    var openPick = deadlinePicker(a ? a.openAt : '', function () { dirty = true; }, {
+      label: 'Hẹn giờ mở đề (không chọn = mở ngay)', noteLabel: 'Mở đề', pastNote: 'Thời điểm này đã qua — đề sẽ mở ngay khi giao.' });
+    var dueLabelEl = h('span', null, 'Hạn nộp');
+    var examBox = h('div', { class: 'exam-box', hidden: !examCb.checked },
+      field('Thời gian làm bài (phút)', durIn),
+      h('div', { class: 'field' }, h('span', null, 'Giờ mở đề'), openPick.el),
+      h('p', { class: 'muted small' }, 'Học sinh bấm Bắt đầu thì đồng hồ chạy; nộp một lần; hết giờ máy tự nộp phần đã làm. Chưa bấm Bắt đầu thì không thấy đề.'));
+    function syncExam() {
+      examBox.hidden = !examCb.checked;
+      dueLabelEl.textContent = examCb.checked ? 'Giờ đóng đề (sau giờ này học sinh không bắt đầu được; không chọn = không đóng)' : 'Hạn nộp';
+      due.setLabels(examCb.checked ? 'Có giờ đóng đề' : 'Có hạn nộp', examCb.checked ? 'Đóng đề' : 'Hạn nộp');
+      dirty = true;
+    }
+    examCb.addEventListener('change', syncExam);
+    durIn.addEventListener('input', function () { dirty = true; });
     var max = h('input', { type: 'number', min: '1', max: '1000', step: '1', value: a ? String(a.maxScore) : '10' });
     var maxField = field('Thang điểm (khi không có câu hỏi)', max);
     var hiddenCb = h('input', { type: 'checkbox', checked: !!(a && a.hidden) });
@@ -4526,12 +4549,17 @@
       if (parsed.errors.length) return toast('Phần câu hỏi còn lỗi, xem danh sách phía trên phần xem trước.', 'error');
       var f = file.files[0] || pickedFile;
       if (f && f.size > MAX_BYTES) return toast('File đề quá lớn (tối đa 20 MB).', 'error');
+      var mins = Math.round(Number(durIn.value));
+      if (examCb.checked && !(mins >= 1 && mins <= 300)) return toast('Thời gian làm bài phải từ 1 đến 300 phút.', 'error');
+      if (examCb.checked && openPick.value() && due.value() && new Date(due.value()) <= new Date(openPick.value())) return toast('Giờ đóng đề phải sau giờ mở đề.', 'error');
       if (who && who.value() && !who.value().length) return toast('Hãy chọn ít nhất một học sinh để giao bài.', 'error');
       var params = {
         courseId: c.id, id: a ? a.id : undefined, title: title.value.trim(), topic: ti[0].value.trim(),
         branch: br ? br.value : '',
         instructions: instr.value.trim(), maxScore: max.value,
         dueAt: due.value(),
+        duration: examCb.checked ? mins : 0,
+        openAt: examCb.checked ? openPick.value() : '',
         hidden: hiddenCb.checked,
         assignedTo: who ? who.value() : undefined,
         removeFile: removeFile.checked,
@@ -4565,7 +4593,9 @@
       h('div', { class: 'panel form' },
         h('div', { class: 'row' + (br ? '' : ' two') }, field('Tên bài tập', title), br ? field('Nhánh', br) : null, field('Chủ đề (không bắt buộc)', ti)),
         field('Lời dặn', instr),
-        h('div', { class: 'field' }, h('span', null, 'Hạn nộp'), due.el),
+        h('label', { class: 'check' }, examCb, '⏱ Bài kiểm tra có giờ (giờ mở đề + thời gian làm bài, nộp một lần)'),
+        examBox,
+        h('div', { class: 'field' }, dueLabelEl, due.el),
         who ? who.el : null,
         h('label', { class: 'check' }, hiddenCb, '🔒 Chưa mở cho học sinh (thầy cô bấm "Mở bài" trên trang bài tập khi muốn cho làm)'),
         maxField,
@@ -4585,6 +4615,7 @@
           status, preview)),
       h('div', { class: 'actions-end sticky-save' }, saveBtn));
     update();
+    if (examCb.checked) { syncExam(); dirty = false; }
   }
 
   /** Hướng dẫn mẫu soạn đề (dùng chung cho bài tập và luyện tập). */
@@ -4611,8 +4642,10 @@
     var key = 'bai:' + id;
     if (!viewCache[key]) fill(app, loading());
     showCached(key, function () {
-      return Promise.all([api('assignment', { id: id }), getCourses()]).then(function (res) { delete res[0].ok; return res[0]; });
+      return Promise.all([api('assignment', { id: id }), getCourses()]).then(function (res) { delete res[0].ok; res[0].fetchedAt = Date.now(); return res[0]; });
     }, function (d) {
+      // Bài kiểm tra có giờ phụ thuộc giờ hiện tại → không dùng lại bản nhớ đệm lần sau.
+      if (d.exam) delete viewCache[key];
       if (d.canEdit) drawAssignmentTeacher(d); else drawAssignmentStudent(d);
     }, function (e) {
       fill(app, h('a', { href: '#/', class: 'back' }, '← Trang chủ'), errorBox(e.message, function () { renderAssignment(id); }));
@@ -4627,6 +4660,8 @@
     if (d.questions && d.questions.length) {
       var ess = d.questions.filter(function (x) { return x.type === 'essay'; }).length;
       info.push(d.questions.length + ' câu' + (ess ? ' (' + ess + ' tự luận)' : ' · máy chấm, thầy cô chốt điểm'));
+    } else if (a.duration && a.questionCount) {
+      info.push(a.questionCount + ' câu');
     }
     info.push('Giao bởi ' + a.createdBy);
     return [
@@ -4635,8 +4670,11 @@
       h('div', { class: 'page-head course-head', style: '--c:' + courseColor(d.course.id) },
         h('span', { class: 'tag' }, [br, a.topic].filter(Boolean).join(' · ') || 'Bài tập về nhà'),
         h('h1', null, a.title),
-        h('p', { class: 'head-meta' }, dueBadge(a.dueAt, d.canEdit || (d.submission && d.submission.status !== 'todo')),
-          !d.canEdit && !(d.submission && d.submission.status === 'returned') ? countdownEl(a.dueAt) : null,
+        h('p', { class: 'head-meta' },
+          a.duration ? h('span', { class: 'pill p-blue' }, '⏱ Kiểm tra ' + a.duration + ' phút') : null,
+          a.duration && a.openAt ? h('span', { class: 'due' }, 'Mở đề ' + fmtDateTime(a.openAt)) : null,
+          a.duration && !a.dueAt ? null : dueBadge(a.dueAt, d.canEdit || (d.submission && d.submission.status !== 'todo'), a.duration ? 'Đóng đề ' : null),
+          !a.duration && !d.canEdit && !(d.submission && d.submission.status === 'returned') ? countdownEl(a.dueAt) : null,
           h('span', { class: 'muted small' }, info.join(' · '))),
         extra || null),
       (a.instructions || a.file) ? h('div', { class: 'panel' },
@@ -4650,6 +4688,78 @@
 
   /* —— Học sinh: nộp bài —— */
 
+  /** Chênh lệch giờ máy chủ − giờ máy này (ms), tính từ lúc tải bài; dùng cho đồng hồ bài kiểm tra có giờ. */
+  function examOffset(d) { return d.exam && d.exam.now ? d.exam.now - (d.fetchedAt || Date.now()) : 0; }
+
+  /** Đồng hồ đếm ngược tới mốc `target` (ms, giờ máy chủ); gọi onZero một lần khi về 0. */
+  function examClock(target, off, onZero, cls) {
+    var el = h('span', { class: 'exam-clock' + (cls ? ' ' + cls : '') });
+    var timer = null;
+    var fired = false;
+    function tick() {
+      if (timer && !el.isConnected) { clearInterval(timer); return; }
+      var left = target - (Date.now() + off);
+      if (left <= 0) {
+        el.textContent = '00:00';
+        if (!fired) { fired = true; clearInterval(timer); if (onZero) onZero(); }
+        return;
+      }
+      el.textContent = fmtLeft(left);
+      el.classList.toggle('soon', left < 5 * 60000);
+    }
+    tick();
+    timer = setInterval(tick, 1000);
+    return el;
+  }
+
+  /** Bài kiểm tra có giờ — màn chờ trước khi làm: chưa đến giờ mở · bấm Bắt đầu · đã hết giờ · đã đóng đề. */
+  function examGate(d) {
+    var a = d.assignment;
+    var ex = d.exam;
+    var off = examOffset(d);
+    var reload = function () { delete viewCache['bai:' + a.id]; renderAssignment(a.id); };
+    var facts = h('ul', { class: 'exam-facts' },
+      h('li', null, '⏱ Thời gian làm bài: ', h('strong', null, ex.duration + ' phút')),
+      ex.openAt ? h('li', null, '🕒 Mở đề lúc: ', h('strong', null, fmtDateTime(ex.openAt))) : null,
+      ex.closeAt ? h('li', null, '🔒 Đóng đề lúc: ', h('strong', null, fmtDateTime(ex.closeAt)), ' (sau giờ này em không bắt đầu được)') : null,
+      a.questionCount ? h('li', null, '📝 Số câu: ', h('strong', null, String(a.questionCount))) : null);
+    if (ex.state === 'before') {
+      var openMs = ex.openAt ? new Date(ex.openAt).getTime() : 0;
+      return h('div', { class: 'panel exam-panel' },
+        h('h2', null, 'Bài kiểm tra chưa mở'), facts,
+        h('p', null, 'Còn ', examClock(openMs, off, reload, 'big'), ' nữa đến giờ mở đề.'),
+        h('p', { class: 'muted small' }, 'Trang sẽ tự mở khi đến giờ. Em chưa xem được đề.'));
+    }
+    if (ex.state === 'ready') {
+      var go = h('button', { class: 'btn btn-lg' }, '▶ Bắt đầu làm bài');
+      go.addEventListener('click', function () {
+        modal('Bắt đầu làm bài?', h('div', null,
+          h('p', null, 'Đồng hồ ', h('strong', null, ex.duration + ' phút'), ' chạy ngay khi em bấm Bắt đầu và không dừng lại được, kể cả khi em thoát trang.'),
+          h('p', null, 'Bài chỉ được nộp một lần. Hết giờ hệ thống tự nộp phần em đã làm.')), function (close) {
+          var ok = h('button', { class: 'btn' }, 'Bắt đầu');
+          ok.addEventListener('click', function () {
+            busy(ok, true, 'Đang mở đề…');
+            api('startExam', { assignmentId: a.id }).then(function () { close(); reload(); }, function (e) { busy(ok, false); toast(e.message, 'error'); });
+          });
+          return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Chưa, em chờ thêm'), ok];
+        });
+      });
+      return h('div', { class: 'panel exam-panel' },
+        h('h2', null, 'Bài kiểm tra đã mở'), facts,
+        h('ul', { class: 'exam-facts' },
+          h('li', null, 'Chuẩn bị giấy nháp, bút. Câu tự luận em gõ lời giải hoặc chụp ảnh bài làm.'),
+          h('li', null, 'Bài tự lưu nháp khi em làm; hết giờ hệ thống tự nộp.')),
+        h('div', { class: 'actions-end' }, go));
+    }
+    if (ex.state === 'ended') {
+      return h('div', { class: 'panel exam-panel' }, h('h2', null, 'Đã hết giờ làm bài'), facts,
+        h('p', null, 'Em chưa nộp bài trong thời gian quy định. Hãy nhắn thầy cô nếu cần hỗ trợ.'));
+    }
+    return h('div', { class: 'panel exam-panel' }, h('h2', null, 'Đề kiểm tra đã đóng'), facts,
+      h('p', null, 'Em chưa bắt đầu làm bài trước giờ đóng đề. Hãy nhắn thầy cô nếu cần hỗ trợ.'));
+  }
+
+
   function drawAssignmentStudent(d) {
     var a = d.assignment;
     var s = d.submission;
@@ -4659,6 +4769,10 @@
 
     if (!d.canSubmit) {
       fill(box, h('div', { class: 'panel muted' }, 'Chỉ học sinh của khóa này mới nộp bài được.'));
+      return;
+    }
+    if (d.exam && d.exam.state !== 'running' && d.exam.state !== 'free' && d.exam.state !== 'done') {
+      fill(box, examGate(d));
       return;
     }
     if (!s) {
@@ -4676,9 +4790,10 @@
 
     var graded = s.status === 'returned';
     var reopened = s.status === 'reopened';
-    var dueMs = a.dueAt ? new Date(a.dueAt).getTime() : 0;
+    var dueMs = a.dueAt && !d.exam ? new Date(a.dueAt).getTime() : 0;
     // Chưa chốt điểm thì sửa / nộp bổ sung được, kể cả sau hạn (máy chủ ghi là nộp muộn).
-    var canRedo = !graded;
+    // Bài kiểm tra có giờ: nộp một lần (trừ khi thầy cô cho nộp lại).
+    var canRedo = !graded && !(d.exam && d.exam.state === 'done');
     var pastDue = !!dueMs && Date.now() > dueMs && !reopened;
     var card = h('div', { class: 'panel status-card ' + (graded ? 'graded' : 'waiting') },
       graded
@@ -4686,7 +4801,7 @@
         : h('div', { class: 'status-icon' }, '✓'),
       h('div', { class: 'status-main' },
         h('h3', null, graded ? (s.gradedBy === 'Máy chấm tự động' ? 'Đã chấm tự động' : 'Đã chấm bài')
-          : reopened ? 'Thầy cô đã cho em sửa và nộp lại bài' : 'Đã nộp bài, chờ thầy cô chốt điểm'),
+          : reopened ? 'Thầy cô đã cho em sửa và nộp lại bài' : d.exam ? 'Đã nộp bài kiểm tra, chờ thầy cô chấm' : 'Đã nộp bài, chờ thầy cô chốt điểm'),
         h('p', { class: 'muted small' }, 'Nộp lúc ' + fmtDateTime(s.submittedAt) + (s.late ? ' · nộp muộn' : '') +
           (graded ? ' · ' + s.gradedBy : '')),
         hasQ && graded && !d.reveal ? h('p', { class: 'muted small' }, a.dueAt ? 'Đáp án và lời giải sẽ hiện sau hạn nộp.' : 'Đáp án và lời giải sẽ hiện sau khi cả lớp được chấm bài.') : null,
@@ -5124,30 +5239,52 @@
     else if (touched) setTimeout(function () { toast('Đã khôi phục bài em đang làm dở trên máy này.' + (hasEssay && !saver ? ' Ảnh chụp chưa nộp cần chọn lại.' : ''), 'success'); }, 0);
     var btn = h('button', { class: 'btn btn-lg' }, s ? 'Nộp lại bài' : 'Nộp bài');
     var draftBtn = saver ? h('button', { class: 'btn btn-ghost', onclick: function () { saver.save(true, draftBtn); } }, 'Lưu nháp') : null;
+    var exam = d.exam && d.exam.state === 'running' ? d.exam : null; // bài kiểm tra có giờ đang làm
+    var submitting = false;
+    var go2 = function () {
+      if (submitting) return;
+      submitting = true;
+      var again = function () { submitting = false; };
+      if (!saver) return sendSubmission(a, state, { answers: answers, text: note.value.trim() }, btn, again);
+      busy(btn, true, 'Đang nộp…');
+      // Chờ lần lưu nháp đang chạy xong (để biết ảnh nào đã lên máy chủ), rồi mới nộp.
+      saver.stop().then(function () {
+        busy(btn, false);
+        sendSubmission(a, state, { answers: answers, text: note.value.trim() }, btn, function () { again(); saver.resume(); });
+      });
+    };
     btn.addEventListener('click', function () {
       var missing = qs.filter(function (x, i) { return x.type !== 'essay' && !isAnswered(x, answers[i]); }).length;
-      var go2 = function () {
-        if (!saver) return sendSubmission(a, state, { answers: answers, text: note.value.trim() }, btn);
-        busy(btn, true, 'Đang nộp…');
-        // Chờ lần lưu nháp đang chạy xong (để biết ảnh nào đã lên máy chủ), rồi mới nộp.
-        saver.stop().then(function () {
-          busy(btn, false);
-          sendSubmission(a, state, { answers: answers, text: note.value.trim() }, btn, saver.resume);
+      if (exam) {
+        modal('Nộp bài kiểm tra?', h('div', null,
+          missing ? h('p', null, 'Em còn ' + missing + ' câu trắc nghiệm / máy chấm chưa trả lời.') : null,
+          h('p', null, 'Nộp xong em không sửa được nữa. Nộp bài chứ?')), function (close) {
+          return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Làm tiếp'), h('button', { class: 'btn', onclick: function () { close(); go2(); } }, 'Nộp bài')];
         });
-      };
-      if (missing) {
+      } else if (missing) {
         modal('Nộp bài?', h('p', null, 'Em còn ' + missing + ' câu trắc nghiệm / máy chấm chưa trả lời. Vẫn nộp bài chứ?'), function (close) {
           return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Làm tiếp'), h('button', { class: 'btn', onclick: function () { close(); go2(); } }, 'Nộp bài')];
         });
       } else go2();
     });
+    // Hết giờ: tự nộp phần đã làm (đóng hộp thoại đang mở nếu có).
+    var examBar = exam ? h('div', { class: 'exam-bar' },
+      h('span', null, '⏱ Còn lại'),
+      examClock(exam.endsAt, examOffset(d), function () {
+        var ov = document.querySelector('.overlay');
+        if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+        toast('Hết giờ! Hệ thống đang nộp bài của em…', 'error');
+        go2();
+      }, 'big')) : null;
     if (saver) draftLeaveGuard(saver, function () { return touched || state.picked.length > 0; });
     else setLeaveGuard(function () { return touched || state.picked.length > 0; }, 'Em chưa nộp bài. Phần đã làm vẫn được lưu nháp trên máy này. Rời trang?');
     drawProgress();
     void done;
 
     return h('div', { class: 'q-form' },
-      h('div', { class: 'panel mode-note' },
+      examBar,
+      exam ? h('div', { class: 'panel mode-note' }, h('strong', null, 'Bài kiểm tra có giờ'), ' · Làm xong bấm ', h('strong', null, 'Nộp bài'), '; hết giờ hệ thống tự nộp phần em đã làm. Bài chỉ nộp được một lần. Bài tự lưu nháp khi em làm.') : null,
+      exam ? null : h('div', { class: 'panel mode-note' },
         h('strong', null, s ? 'Sửa bài nộp' : 'Làm bài'), ' · ',
         'Trắc nghiệm, điền khuyết và trả lời ngắn làm ngay trên máy' + (hasEssay ? '; câu tự luận gõ lời giải hoặc chụp ảnh riêng cho từng câu.' : '.') +
           ' Điểm hiện sau khi thầy cô chốt; trước khi chốt em được sửa và nộp lại' + (a.dueAt ? ' (sau hạn nộp thì ghi là nộp muộn).' : '.') +
