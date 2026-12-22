@@ -178,3 +178,12 @@ h2 { font-size: clamp(26px, 3.4vw, 36px); font-weight: 800; letter-spacing: -0.0
   .nav .btn-sm { padding: 8px 11px; font-size: 13px; white-space: nowrap; }
   .nav-login { margin-left: auto; }
 }
+
+/* Trang Kho đề tĩnh (kho-de/) */
+.kd-list { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); margin: 16px 0 28px; }
+.kd-list h2, .kd-list h3 { font-size: 17px; }
+.kd-list .btn { margin-top: 12px; }
+.kd-meta { color: var(--brand-dark); font-weight: 600; font-size: 14px; margin: 6px 0; }
+.kd-group { font-size: 22px; margin-top: 28px; }
+.kd-cta { margin-top: 24px; }
+.kd-cta .btn { margin-top: 12px; }

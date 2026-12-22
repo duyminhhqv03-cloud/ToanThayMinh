@@ -398,7 +398,7 @@ a.card { display: block; }
 .modal.wide { max-width: 1100px; }
 .grade { display: grid; grid-template-columns: 1fr 320px; gap: 22px; }
 .grade-work { display: grid; gap: 12px; align-content: start; }
-.work-img { background: var(--bg-alt); border-radius: 12px; overflow: hidden; min-height: 80px; display: grid; place-items: center; }
+.work-img { position: relative; background: var(--bg-alt); border-radius: 12px; overflow: hidden; min-height: 80px; display: grid; place-items: center; }
 .work-img img { width: 100%; display: block; cursor: zoom-in; }
 /* Cột điểm + nhận xét trượt theo khi thầy cuộn xem các câu bên trái (align-self: start để sticky có chỗ trượt) */
 .grade-side {
@@ -2441,7 +2441,7 @@ body.has-shell .user-menu .user-name { max-width: 120px; }
 .mini-stats .stat { padding: 14px 16px; }
 .mini-stats .stat-v { font-size: 24px; }
 .home-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.home-main, .home-side { display: grid; gap: 16px; min-width: 0; }
+.home-main, .home-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .list-card { padding: 18px 20px 8px; }
 .list-card h3 { display: flex; justify-content: space-between; align-items: center; font-size: 16px; margin: 0 0 6px; }
 .list-card h3 a { font-size: 13.5px; color: #0b6e52; font-weight: 600; }
@@ -3196,9 +3196,9 @@ body.demo-frame a.back {
 }
 
 /* Danh sách học sinh của lớp (giáo viên/admin) */
-.student-list { margin: 0; padding-left: 1.6em; max-height: 60vh; overflow-y: auto; }
-.student-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-.student-list li:last-child { border-bottom: 0; }
+ol.student-list { margin: 0; padding-left: 1.6em; max-height: 60vh; overflow-y: auto; }
+ol.student-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+ol.student-list li:last-child { border-bottom: 0; }
 
 /* ───────── Kho đề ───────── */
 .kd-bar {
@@ -3387,3 +3387,21 @@ body.demo-frame a.back {
 .exam-live h3 { margin: 0 0 6px; }
 .exam-live .student-row.static { cursor: default; }
 .exam-live .student-list { margin: 8px 0; }
+
+/* Giữ trật tự khi làm bài kiểm tra có giờ */
+.exam-lock .q-card { -webkit-user-select: none; user-select: none; }
+.exam-lock input, .exam-lock textarea { -webkit-user-select: text; user-select: text; }
+.exam-warn { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: #fff1e0; color: #8a3b00; border: 1px solid #f0b87a; font-weight: 600; }
+.exam-bar .exam-fs { margin-left: 8px; color: #b9cfc6; border-color: #3d5a50; }
+.exam-live .p-warn { background: #fff1e0; color: #8a3b00; }
+
+/* Nút xoay ảnh bài làm; trang tiến độ học sinh */
+.work-turn { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(15, 30, 25, .72); color: #fff; font-size: 20px; cursor: pointer; }
+.td-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 40px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.td-row b { text-align: right; }
+.td-bar { height: 10px; border-radius: 99px; background: #e3e9e6; overflow: hidden; }
+.td-bar i { display: block; height: 100%; border-radius: 99px; background: var(--brand); }
+.td-bar i.mid { background: #e0a100; }
+.td-bar i.low { background: #d9573b; }
+/* .stat của trang chủ (display: block) làm nhãn dính vào số ở các trang khác */
+.stats .stat { display: grid; align-content: start; }
