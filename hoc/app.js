@@ -731,7 +731,7 @@
         e.oldServer = oldServer;
         throw e;
       }
-      if (!READ_ACTIONS[action]) forgetItemViews();
+      if (!READ_ACTIONS[action]) forgetItemViews(action, params || {});
       return data;
     });
   }
@@ -753,6 +753,7 @@
     me = user;
     coursesCache = null;
     viewCache = {};
+    early = {};
     store.set('ttm_token', t);
     if (!t) store.set(DEMO_BACK_KEY, null); // hết phiên / đăng xuất: không giữ lại phiên admin cũ
     saveMe();
@@ -843,9 +844,115 @@
   var READ_ACTIONS = { studentProgress: 1, me: 1, courses: 1, course: 1, todo: 1, home: 1, docs: 1, file: 1, qimage: 1, assignment: 1, assignmentFile: 1,
     submissionFile: 1, getDraft: 1, saveDraft: 1, draftFile: 1, quiz: 1, attempt: 1, aiStyle: 1, starBoard: 1, starDetail: 1, dailyBackup: 1, myAvatar: 1, duelInfo: 1, duelDetail: 1, examLeave: 1,
     catalog: 1, freeDocs: 1, freeFile: 1, khoDe: 1, khoDeFile: 1, feeBoard: 1, users: 1 };
-  function forgetItemViews() {
-    Object.keys(viewCache).forEach(function (k) { if (/^(bai|quiz):/.test(k)) delete viewCache[k]; });
+  // Chỉ quên trang của đúng bài vừa đổi; các bài khác giữ lại để mở là hiện ngay (showCached luôn hỏi lại máy chủ ở phía sau).
+  // Chấm điểm và ẩn/mở bài tự sửa dữ liệu đang nhớ (sendLater) nên không cần quên.
+  function forgetItemViews(action, params) {
+    early = {};
+    if (action === 'grade' || action === 'setAssignmentHidden') return;
+    var ids = ['id', 'assignmentId', 'quizId', 'submissionId'].map(function (k) { return params[k]; }).filter(function (x) { return typeof x === 'string' && x; });
+    Object.keys(viewCache).forEach(function (k) {
+      if (!/^(bai|quiz):/.test(k) || !ids.length) return;
+      var text = k + JSON.stringify(viewCache[k]);
+      if (ids.some(function (id) { return text.indexOf(id) >= 0; })) delete viewCache[k];
+    });
   }
+
+  /* ── Gửi ngầm: màn hình đổi ngay, việc gửi xếp hàng lần lượt phía sau ── */
+  var sendChain = Promise.resolve();
+  var sending = 0;     // số việc chưa gửi xong (kể cả đang chờ thầy cô bấm Thử lại thì không tính)
+  var sendSeq = 0;     // đổi mỗi khi có việc mới: dữ liệu tải về trước đó coi là cũ
+  var savingEl = null;
+  function drawSaving() {
+    if (!savingEl) {
+      savingEl = h('div', { class: 'refreshing saving', role: 'status' });
+      document.body.appendChild(savingEl);
+    }
+    if (sending) fill(savingEl, h('span', { class: 'spinner' }), 'Đang lưu' + (sending > 1 ? ' ' + sending + ' việc' : '') + '…');
+    savingEl.classList.toggle('show', sending > 0);
+  }
+  window.addEventListener('beforeunload', function (e) {
+    if (sending) { e.preventDefault(); e.returnValue = ''; }
+  });
+  /**
+   * o: { what (tên việc, để báo khi hỏng), ok(kết quả), fail() – trả màn hình về như cũ }
+   * Lỗi mạng / máy chủ bận thì tự gửi lại 2 lần (chỉ dùng cho việc gửi lại không sao). Vẫn hỏng thì trả lại như cũ và hiện hộp có nút Thử lại.
+   */
+  function sendLater(action, params, o) {
+    sending++; sendSeq++;
+    drawSaving();
+    var user = me && me.username;
+    function attempt(left) {
+      if (!me || me.username !== user) return Promise.reject(new Error('Phiên đăng nhập đã đổi.'));
+      return api(action, params).catch(function (e) {
+        if (left > 0 && (!e.code || e.code === 503)) {
+          return new Promise(function (res) { setTimeout(res, 2000); }).then(function () { return attempt(left - 1); });
+        }
+        throw e;
+      });
+    }
+    sendChain = sendChain.then(function () { return attempt(2); }).then(function (r) {
+      sending--; sendSeq++; drawSaving();
+      if (o.ok) o.ok(r);
+    }, function (e) {
+      sending--; sendSeq++; drawSaving();
+      if (o.fail) o.fail();
+      modal('Chưa lưu được: ' + o.what, [h('p', { class: 'err' }, e.message), h('p', null, 'Màn hình đã trả lại như trước khi bấm.')], function (close) {
+        return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Đóng'),
+          h('button', { class: 'btn', onclick: function () { close(); if (o.redo) o.redo(); sendLater(action, params, o); } }, 'Thử lại')];
+      });
+    }).catch(function (e) { if (window.console) console.error(e); });
+  }
+  /** Tải dữ liệu sau khi mọi việc gửi ngầm đã xong; có việc mới chen vào lúc đang tải thì tải lại, để không vẽ đè dữ liệu cũ. */
+  function loadFresh(fn) {
+    return sendChain.then(function () {
+      var n = sendSeq;
+      return fn().then(function (d) { return n === sendSeq ? d : loadFresh(fn); });
+    });
+  }
+
+  /* ── Tải trước khi bấm: chạm / nhấn vào tên bài (thầy cô: rê chuột) là bắt đầu tải ── */
+  var early = {};      // key → { t, p }: lần tải đang chờ được dùng, dùng một lần
+  var LOADERS = {
+    khoa: ['course:', function (id) {
+      return Promise.all([api('course', { courseId: id }), getCourses()]).then(function (res) {
+        delete res[0].ok;
+        res[0].group = courseGroup(res[1], id);
+        return res[0];
+      });
+    }],
+    bai: ['bai:', function (id) {
+      return Promise.all([api('assignment', { id: id }), getCourses()]).then(function (res) { delete res[0].ok; res[0].fetchedAt = Date.now(); return res[0]; });
+    }],
+    luyen: ['quiz:', function (id) {
+      return Promise.all([api('quiz', { id: id }), getCourses()]).then(function (res) { delete res[0].ok; return res[0]; });
+    }]
+  };
+  function loadItem(kind, id) {
+    var key = LOADERS[kind][0] + id, w = early[key], seq = sendSeq;
+    delete early[key];
+    var fresh = function () { return loadFresh(function () { return LOADERS[kind][1](id); }); };
+    if (!w || Date.now() - w.t > 15000 || sending) return fresh();
+    return w.p.then(function (d) { return seq === sendSeq ? d : fresh(); }, fresh);
+  }
+  function warm(target) {
+    var a = target && target.closest ? target.closest('a[href^="#/"]') : null;
+    var m = a && /^#\/(khoa|bai|luyen)\/([^\/]+)$/.exec(a.getAttribute('href'));
+    if (!m || !token || !me || sending) return;
+    var id = decodeURIComponent(m[2]), key = LOADERS[m[1]][0] + id;
+    if (early[key] && Date.now() - early[key].t < 15000) return;
+    if (location.hash === a.getAttribute('href')) return;
+    var p = LOADERS[m[1]][1](id);
+    p.catch(function () { /* lúc mở trang thật sẽ tải lại và báo lỗi */ });
+    early[key] = { t: Date.now(), p: p };
+  }
+  var hoverTimer = null;
+  document.addEventListener('mouseover', function (e) {
+    clearTimeout(hoverTimer);
+    if (!me || (me.role !== 'teacher' && me.role !== 'admin')) return; // học sinh đông, không tải theo rê chuột để máy chủ khỏi nghẽn
+    var t = e.target;
+    hoverTimer = setTimeout(function () { warm(t); }, 180);
+  });
+  document.addEventListener('mousedown', function (e) { if (e.button === 0) warm(e.target); });
 
   function getCourses(force) {
     if (coursesCache && !force) return Promise.resolve(coursesCache);
@@ -1780,7 +1887,7 @@
     var body = h('div', null, loading());
     fill(app, head, feeBox, body);
 
-    showCached('home', fetchHome, function (d) {
+    showCached('home', function () { return loadFresh(fetchHome); }, function (d) {
       if (d.user) updateMe(d.user);
       coursesCache = d.courses;
       fill(feeBox);
@@ -2028,13 +2135,7 @@
 
   function renderCourse(id) {
     if (!viewCache['course:' + id]) fill(app, loading());
-    showCached('course:' + id, function () {
-      return Promise.all([api('course', { courseId: id }), getCourses()]).then(function (res) {
-        delete res[0].ok;
-        res[0].group = courseGroup(res[1], id);
-        return res[0];
-      });
-    }, drawCourse, function (e) {
+    showCached('course:' + id, function () { return loadItem('khoa', id); }, drawCourse, function (e) {
       fill(app, h('a', { href: '#/', class: 'back' }, '← Tất cả khóa học'), errorBox(e.message, function () { renderCourse(id); }));
     });
   }
@@ -4845,9 +4946,7 @@
   function renderAssignment(id) {
     var key = 'bai:' + id;
     if (!viewCache[key]) fill(app, loading());
-    showCached(key, function () {
-      return Promise.all([api('assignment', { id: id }), getCourses()]).then(function (res) { delete res[0].ok; res[0].fetchedAt = Date.now(); return res[0]; });
-    }, function (d) {
+    showCached(key, function () { return loadItem('bai', id); }, function (d) {
       // Bài kiểm tra có giờ phụ thuộc giờ hiện tại → không dùng lại bản nhớ đệm lần sau.
       if (d.exam || d.liveExam) delete viewCache[key];
       if (d.canEdit) drawAssignmentTeacher(d); else drawAssignmentStudent(d);
@@ -5659,6 +5758,15 @@
 
   var hwFilter = 'ungraded';
 
+  /** Dữ liệu trang chấm vừa đổi tại chỗ → nhớ lại để lần sau mở hiện đúng (trừ bài kiểm tra có giờ, luôn tải mới). */
+  function rememberTeacherView(d) {
+    if (!d.exam && !d.liveExam) viewCache['bai:' + d.assignment.id] = d;
+  }
+  /** Vẽ lại trang chấm nếu thầy cô vẫn đang đứng ở trang bài đó. */
+  function redrawTeacher(d) {
+    if (location.hash === '#/bai/' + d.assignment.id) drawAssignmentTeacher(d);
+  }
+
   function drawAssignmentTeacher(d) {
     var a = d.assignment;
     var list = d.students;
@@ -5674,21 +5782,32 @@
       ['graded', 'Đã chấm', isGraded],
       ['all', 'Tất cả', function () { return true; }]
     ];
-    function setHidden(hide, btn) {
-      busy(btn, true, hide ? 'Đang ẩn…' : 'Đang mở…');
-      return api('setAssignmentHidden', { id: a.id, hidden: hide }).then(function () {
-        coursesCache = null;
-        delete viewCache['course:' + d.course.id];
-        delete viewCache['bai:' + a.id];
-        toast(hide ? 'Đã ẩn bài với học sinh.' : 'Đã mở bài. Học sinh tải lại trang là thấy bài.', 'success');
-        renderAssignment(a.id);
-      }, function (err) { busy(btn, false); toast(err.message, 'error'); });
+    /** Ẩn / mở bài: đổi trên màn hình ngay, gửi ngầm. */
+    function setHidden(hide) {
+      var show = function (v) {
+        a.hidden = v;
+        rememberTeacherView(d);
+        var cc = viewCache['course:' + d.course.id];
+        var row = cc && findById(cc.assignments || [], a.id);
+        if (row) row.hidden = v;
+        redrawTeacher(d);
+      };
+      show(hide);
+      sendLater('setAssignmentHidden', { id: a.id, hidden: hide }, {
+        what: (hide ? 'ẩn' : 'mở') + ' bài "' + a.title + '"',
+        ok: function () {
+          coursesCache = null;
+          toast(hide ? 'Đã ẩn bài với học sinh.' : 'Đã mở bài. Học sinh tải lại trang là thấy bài.', 'success');
+        },
+        fail: function () { show(!hide); },
+        redo: function () { show(hide); }
+      });
     }
     var openBtn = h('button', { class: 'btn' }, '🔓 Mở bài cho học sinh');
-    openBtn.addEventListener('click', function () { setHidden(false, openBtn); });
+    openBtn.addEventListener('click', function () { setHidden(false); });
     var hideBtn = h('button', { class: 'btn btn-sm btn-ghost' }, '🔒 Ẩn với học sinh');
     hideBtn.addEventListener('click', function () {
-      confirmBox('Ẩn bài với học sinh?', 'Học sinh sẽ không thấy và không nộp được bài này cho đến khi thầy cô mở lại. Bài đã nộp vẫn được giữ.', 'Ẩn bài', function () { return setHidden(true, hideBtn); });
+      confirmBox('Ẩn bài với học sinh?', 'Học sinh sẽ không thấy và không nộp được bài này cho đến khi thầy cô mở lại. Bài đã nộp vẫn được giữ.', 'Ẩn bài', function () { setHidden(true); });
     });
     var whoNote = d.assignedTo && d.assignedTo.length ? h('div', { class: 'panel mode-note' },
       h('p', null, h('strong', null, '👥 Bài giao riêng cho ' + d.assignedTo.length + ' học sinh: '), d.assignedTo.join(', '),
@@ -6397,15 +6516,40 @@
           params.essayScores = {}; // máy chủ cũ chỉ hiểu essayScores
           Object.keys(essayInputs).forEach(function (i) { params.essayScores[i] = essayInputs[i].value; });
         } else params.score = score.value;
-        busy(btn, true, 'Đang chốt…');
-        return api('grade', params).then(function (r) {
-          if (r.submission.ai === undefined) r.submission.ai = s.ai || null;
-          x.submission = r.submission;
-          close();
-          toast('Đã chốt điểm cho ' + x.fullName + '. Học sinh đã xem được điểm.', 'success');
-          var n = nextUngraded();
-          if (next && n >= 0) gradeView(d, n); else drawAssignmentTeacher(d);
-        }, function (e) { busy(btn, false); toast(e.message, 'error'); });
+        // Kiểm điểm ngay tại máy (cùng quy tắc với grade_ trong Code.gs) rồi mới gửi ngầm.
+        var num = function (v) { v = String(v === null || v === undefined ? '' : v).replace(',', '.').trim(); return v === '' ? NaN : Number(v); };
+        var r2 = function (n) { return Math.round(n * 100) / 100; };
+        var guess = Object.assign({}, s, { status: 'returned', feedback: fb.value.trim(), gradedBy: me.fullName || me.username, gradedAt: new Date().toISOString() });
+        if (hasQ) {
+          guess.itemScores = s.itemScores.slice();
+          for (var i = 0; i < qs.length; i++) {
+            if (params.scores[i] === undefined) continue;
+            var v = num(params.scores[i]);
+            if (isNaN(v) || v < 0 || v > Number(qs[i].points)) return toast('Câu ' + (i + 1) + ': điểm phải là số từ 0 đến ' + fmtScore(qs[i].points) + '.', 'error');
+            guess.itemScores[i] = r2(v);
+          }
+          guess.score = r2(guess.itemScores.reduce(function (t, y) { return t + Number(y || 0); }, 0));
+        } else {
+          var sc = num(params.score);
+          if (isNaN(sc) || sc < 0 || sc > a.maxScore) return toast('Điểm phải là số từ 0 đến ' + fmtScore(a.maxScore) + '.', 'error');
+          guess.score = r2(sc);
+        }
+        busy(btn, true);
+        x.submission = guess;
+        rememberTeacherView(d);
+        sendLater('grade', params, {
+          what: 'điểm của ' + x.fullName,
+          ok: function (r) {
+            if (r.submission.ai === undefined) r.submission.ai = s.ai || null;
+            if (x.submission === guess) x.submission = r.submission;
+            toast('Đã chốt điểm cho ' + x.fullName + '. Học sinh đã xem được điểm.', 'success');
+          },
+          fail: function () { if (x.submission === guess) x.submission = s; if (!document.querySelector('.overlay')) redrawTeacher(d); },
+          redo: function () { x.submission = guess; if (!document.querySelector('.overlay')) redrawTeacher(d); }
+        });
+        close();
+        var n = nextUngraded();
+        if (next && n >= 0) gradeView(d, n); else drawAssignmentTeacher(d);
       }
       var again = s.status === 'returned';
       var saveBtn = h('button', { class: 'btn btn-ghost' }, again ? 'Lưu điểm' : 'Chốt điểm');
@@ -6413,7 +6557,8 @@
       saveBtn.addEventListener('click', function () { save(false); });
       nextBtn.addEventListener('click', function () { save(true); });
       var reopen = s.status !== 'reopened' ? h('button', { class: 'btn btn-ghost', title: 'Cho học sinh sửa và nộp lại (kể cả khi đã quá hạn). Bài đã chốt điểm thì sao giữ theo điểm đã chốt, nộp lại chỉ đổi điểm.', onclick: function () {
-        api('grade', { submissionId: s.id, reopen: true }).then(function (r) {
+        // Chờ các điểm đang gửi ngầm xong đã, để không bị ghi đè ngược thứ tự.
+        sendChain.then(function () { return api('grade', { submissionId: s.id, reopen: true }); }).then(function (r) {
           x.submission = r.submission;
           close();
           toast(s.status === 'returned' ? 'Đã mở lại cho học sinh nộp lại. Sao giữ theo điểm đã chốt.' : 'Đã mở lại cho học sinh nộp lại.', 'success');
@@ -6435,9 +6580,7 @@
   function renderQuiz(id) {
     var key = 'quiz:' + id;
     if (!viewCache[key]) fill(app, loading());
-    showCached(key, function () {
-      return Promise.all([api('quiz', { id: id }), getCourses()]).then(function (res) { delete res[0].ok; return res[0]; });
-    }, function (d) {
+    showCached(key, function () { return loadItem('luyen', id); }, function (d) {
       if (d.quiz.mode === 'flash') {
         if (d.canEdit) drawQuizTeacher(d); else drawFlashStart(d);
       } else {

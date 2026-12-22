@@ -3405,3 +3405,4 @@ ol.student-list li:last-child { border-bottom: 0; }
 .td-bar i.low { background: #d9573b; }
 /* .stat của trang chủ (display: block) làm nhãn dính vào số ở các trang khác */
 .stats .stat { display: grid; align-content: start; }
+.refreshing.saving { top: 112px; z-index: 300; }
