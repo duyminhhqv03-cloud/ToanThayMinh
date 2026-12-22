@@ -5840,6 +5840,15 @@
       var z = zaloText(kind);
       return z.n ? h('button', { class: 'chip-btn', title: 'Sao chép để dán vào Zalo', onclick: function () { copy(z.text, 'Đã sao chép ' + z.n + ' em. Dán vào Zalo để gửi.'); } }, '📋 ' + label) : null;
     }
+    /** Điểm Gemini gợi ý sẵn cho bài chưa chốt: { score, unsure } hoặc null. */
+    function aiGuess(x) {
+      var s = x.submission, items = s && s.status === 'submitted' && s.ai && Array.isArray(s.ai.items) ? s.ai.items : [];
+      if (!items.length) return null;
+      var sum = 0, unsure = false;
+      items.forEach(function (it) { if (it.score === null || it.score === undefined) unsure = true; else sum += Number(it.score); if (it.unsure) unsure = true; });
+      if (hasQ) d.fullQuestions.forEach(function (q, i) { if (q.type !== 'essay' && s.itemScores) sum += Number(s.itemScores[i] || 0); });
+      return { score: Math.round(sum * 100) / 100, unsure: unsure };
+    }
     function drawList() {
       fill(chipBar, filters.map(function (f) {
         return h('button', { class: 'chip-btn' + (hwFilter === f[0] ? ' active' : ''), onclick: function () { hwFilter = f[0]; drawList(); } }, f[1] + ' (' + count(f[2]) + ')');
@@ -5853,17 +5862,18 @@
         return;
       }
       fill(listBox, shown.map(function (x) {
-        var s = x.submission;
+        var s = x.submission, g = aiGuess(x);
         var meta = s ? fmtDateTime(s.submittedAt) + (s.late ? ' · muộn' : '') + (s.files.length ? ' · ' + s.files.length + ' ảnh/file' : '') +
           (hasQ && s.autoScore != null && s.status !== 'returned' ? ' · máy chấm ' + fmtScore(s.autoScore) + 'đ' : '') : '';
         return h('button', { class: 'student-row', disabled: !s, onclick: function () { gradeView(d, list.indexOf(x)); } },
           h('span', { class: 'avatar sm' }, initials(x.fullName)),
           h('span', { class: 'student-name' }, x.fullName, x.left ? h('small', { class: 'muted' }, ' (đã rời khóa)') : null),
           h('span', { class: 'muted small' }, meta),
+          h('span', { class: 'row-pills' }, g ? h('span', { class: 'pill ' + (g.unsure ? 'p-warn' : 'p-blue'), title: 'Gemini đã chấm sẵn, chờ thầy cô xem và chốt' }, '✨ ' + fmtScore(g.score) + 'đ' + (g.unsure ? ' · cần xem kỹ' : '')) : null,
           s ? (s.status === 'returned' ? h('span', { class: 'pill p-done' }, fmtScore(s.score) + '/' + fmtScore(a.maxScore))
             : s.status === 'reopened' ? h('span', { class: 'pill p-todo' }, 'Chờ nộp lại')
               : h('span', { class: 'pill p-wait' }, autoOnly ? 'Chờ chốt' : 'Chấm bài'))
-            : h('span', { class: 'pill p-todo' }, 'Chưa nộp'));
+            : h('span', { class: 'pill p-todo' }, 'Chưa nộp')));
       }));
     }
 

@@ -3406,3 +3406,5 @@ ol.student-list li:last-child { border-bottom: 0; }
 /* .stat của trang chủ (display: block) làm nhãn dính vào số ở các trang khác */
 .stats .stat { display: grid; align-content: start; }
 .refreshing.saving { top: 112px; z-index: 300; }
+.student-row .p-warn { background: #fff1e0; color: #8a3b00; }
+.row-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
