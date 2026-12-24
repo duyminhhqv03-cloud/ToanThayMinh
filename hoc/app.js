@@ -1575,6 +1575,7 @@
     palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-1.2-1-1.5-1-2.5s.8-1.5 2-1.5H17a4 4 0 0 0 4-4c0-4.7-4-8.5-9-8.5z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
     flame: '<path d="M12 21c4 0 7-2.7 7-6.5 0-4-3-6-4-9.5-2 2-2.5 4-2.5 5.5C11 9 10 7.5 10 5.5 7 8 5 11 5 14.5 5 18.3 8 21 12 21z"/>',
     trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3.5 3.5 0 0 0 3.6 4M16 6h3.5a3.5 3.5 0 0 1-3.6 4M12 13v4M8.5 20h7M10 17h4v3h-4z"/>',
+    video: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
     card: '<rect x="3" y="5" width="14" height="15" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/>',
     volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>'
   };
@@ -2153,6 +2154,109 @@
     return best;
   }
 
+  /** Mã video YouTube trong đường link ('' nếu không phải link một video). */
+  function ytId(url) {
+    var m = /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/|v\/))([\w-]{6,})/i.exec(String(url || ''));
+    return m ? m[1] : '';
+  }
+
+  /** Tài liệu là video: link YouTube hoặc file video tải lên. */
+  function isVideoDoc(doc) {
+    return doc.type === 'link' ? /youtu\.?be/i.test(doc.url || '') : /^video\//.test(doc.mimeType || '');
+  }
+
+  /**
+   * Thứ tự trong một chủ đề là thứ tự học: mọi tên đều có số thì theo số (Đề 1, Đề 2… Đề 10),
+   * không thì theo ngày đăng, cũ trước.
+   */
+  function lessonOrder(list, dateKey) {
+    var numbered = list.every(function (x) { return /\d/.test(x.title); });
+    return list.slice().sort(function (a, b) {
+      var byDate = String(a[dateKey] || '').localeCompare(String(b[dateKey] || ''));
+      return (numbered ? a.title.localeCompare(b.title, 'vi', { numeric: true, sensitivity: 'base' }) : 0) || byDate;
+    });
+  }
+
+  /** Chia các mục của một chủ đề thành 3 phần: video bài giảng, tài liệu, luyện tập (đề trước, flashcard sau). */
+  function topicParts(list) {
+    var docs = [], videos = [], tests = [], cards = [];
+    list.forEach(function (it) {
+      if (it.kind === 'doc') (isVideoDoc(it.x) ? videos : docs).push(it.x);
+      else (it.x.mode === 'flash' ? cards : tests).push(it.x);
+    });
+    return {
+      videos: lessonOrder(videos, 'uploadedAt'),
+      docs: lessonOrder(docs, 'uploadedAt'),
+      quizzes: lessonOrder(tests, 'createdAt').concat(lessonOrder(cards, 'createdAt'))
+    };
+  }
+
+  function quizDone(q) {
+    return !!(q.my || (q.myFlash && (q.myFlash.flips || q.myFlash.bestMatchMs)));
+  }
+
+  /** Chủ đề đang mở của lớp: điền sẵn khi thầy cô thêm video, tài liệu, đề mới. */
+  function openTopicOf(courseId) {
+    var t = courseTopicOpen[courseId];
+    return t && t !== NO_TOPIC ? t : '';
+  }
+
+  /** Xem video bài giảng ngay trên web; list = các video YouTube của chủ đề để chuyển trước / sau. */
+  function openVideo(list, i) {
+    var body = h('div', { class: 'viewer-body video-body' });
+    var title = h('strong', { class: 'viewer-title' });
+    var info = h('span', { class: 'viewer-info' });
+    var prev = h('button', { class: 'icon-btn', 'aria-label': 'Video trước', title: 'Video trước', onclick: function () { show(i - 1); } }, '‹');
+    var next = h('button', { class: 'icon-btn', 'aria-label': 'Video sau', title: 'Video sau', onclick: function () { show(i + 1); } }, '›');
+    var out = h('a', { class: 'btn btn-sm btn-light', target: '_blank', rel: 'noopener' }, 'Mở YouTube');
+    var overlay = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Video bài giảng' },
+      h('div', { class: 'viewer-bar' },
+        h('button', { class: 'icon-btn', 'aria-label': 'Đóng', onclick: close }, '←'),
+        title, info, list.length > 1 ? [prev, next] : null, out),
+      body);
+    function show(n) {
+      i = n;
+      var v = list[i];
+      var at = /[?&#](?:t|start)=(\d+)s?(?:[&#]|$)/.exec(v.url);
+      fill(title, v.title);
+      fill(info, list.length > 1 ? (i + 1) + '/' + list.length : '');
+      prev.disabled = i === 0;
+      next.disabled = i === list.length - 1;
+      out.href = v.url;
+      fill(body, h('div', { class: 'video-frame' }, h('iframe', {
+        src: 'https://www.youtube-nocookie.com/embed/' + ytId(v.url) + '?autoplay=1&playsinline=1&rel=0' + (at ? '&start=' + at[1] : ''),
+        title: v.title, allow: 'autoplay; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true,
+        referrerpolicy: 'strict-origin-when-cross-origin'
+      })));
+    }
+    function close() {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('hashchange', close);
+      document.body.classList.remove('no-scroll');
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', close);
+    document.body.classList.add('no-scroll');
+    document.body.appendChild(overlay);
+    show(i);
+  }
+
+  /** Thẻ một video bài giảng: ảnh bìa YouTube, số thứ tự, tên. */
+  function videoCard(doc, i, list, c, topics, reload) {
+    var img = h('img', { src: 'https://i.ytimg.com/vi/' + ytId(doc.url) + '/mqdefault.jpg', alt: '', loading: 'lazy' });
+    img.addEventListener('error', function () { img.remove(); });
+    return h('article', { class: 'video-card' + (c.canEdit ? ' can-edit' : '') },
+      h('button', { type: 'button', class: 'video-open', onclick: function () { openVideo(list, i); } },
+        h('span', { class: 'video-thumb' }, img, h('span', { class: 'video-play', 'aria-hidden': 'true' })),
+        h('span', { class: 'video-text' },
+          h('span', { class: 'video-no' }, 'Video ' + (i + 1)),
+          h('span', { class: 'video-name' }, doc.title),
+          doc.description ? h('span', { class: 'video-desc' }, doc.description) : null)),
+      c.canEdit ? docMenu(doc, c, topics, reload) : null);
+  }
+
   function renderCourse(id) {
     if (!viewCache['course:' + id]) fill(app, loading());
     showCached('course:' + id, function () { return loadItem('khoa', id); }, drawCourse, function (e) {
@@ -2267,29 +2371,56 @@
       if (!open) {
         // Danh sách chủ đề: mỗi chủ đề là một thẻ, bấm vào để xem tài liệu và luyện tập.
         fill(content, h('div', { class: 'topic-grid' }, names.map(function (t) {
-          var list = groups[t];
-          var nDoc = list.filter(function (it) { return it.kind === 'doc'; }).length;
-          var quizzes = list.filter(function (it) { return it.kind === 'quiz'; });
-          var parts = [];
-          if (nDoc) parts.push(nDoc + ' tài liệu');
-          if (quizzes.length) parts.push(quizzes.length + ' luyện tập');
-          var done = quizzes.filter(function (it) { var q = it.x; return q.my || (q.myFlash && (q.myFlash.flips || q.myFlash.bestMatchMs)); }).length;
+          var g = topicParts(groups[t]);
+          var quizzes = g.quizzes;
+          var parts = [['video', 't-rose', g.videos.length, 'video'], ['book', 't-amber', g.docs.length, 'tài liệu'], ['check', 't-green', quizzes.length, 'luyện tập']]
+            .filter(function (p) { return p[2]; });
+          var done = quizzes.filter(quizDone).length;
           return h('button', { type: 'button', class: 'topic-card', onclick: function () { courseTopicOpen[c.id] = t; drawContent(); window.scrollTo(0, 0); } },
             h('span', { class: 'topic-card-name' }, t),
-            h('span', { class: 'topic-card-meta' }, parts.join(' · ')),
+            h('span', { class: 'topic-card-meta' }, parts.map(function (p) {
+              return h('span', { class: 'topic-stat' }, icon(p[0], p[1]), p[2] + ' ' + p[3]);
+            })),
             !edit && quizzes.length ? h('span', { class: 'pill ' + (done === quizzes.length ? 'p-done' : done ? 'p-wait' : 'p-todo') }, 'Đã làm ' + done + '/' + quizzes.length) : null,
             h('span', { class: 'chev' }, '›'));
         })));
         return;
       }
-      // Trang một chủ đề: tài liệu trước, luyện tập sau.
-      var docs = groups[open].filter(function (it) { return it.kind === 'doc'; });
-      var qs = groups[open].filter(function (it) { return it.kind === 'quiz'; });
+      // Trang một chủ đề, theo thứ tự học: 1. Video bài giảng → 2. Tài liệu → 3. Luyện tập.
+      // Học sinh chỉ thấy phần đã có bài; thầy cô thấy đủ 3 phần, mỗi phần có nút thêm.
+      var part = topicParts(groups[open]);
+      var played = part.videos.filter(function (x) { return x.type === 'link' && ytId(x.url); });
+      var otherVideos = part.videos.filter(function (x) { return played.indexOf(x) < 0; });
+      var nDone = part.quizzes.filter(quizDone).length;
+      var rows = function (els) { return els.length ? h('div', { class: 'topic' }, h('div', { class: 'topic-items topic-flat' }, els)) : null; };
+      var toDoc = function (x) { return docRow(x, c, d.topics, reload); };
+      var addBtn = function (label, fn) { return h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: fn }, '+ ' + label); };
+      var no = 0;
+      var section = function (ic, color, name, n, note, btns, els) {
+        if (!n && !edit) return null;
+        no++;
+        return h('section', { class: 'topic-part' },
+          h('div', { class: 'topic-part-head' },
+            icon(ic, 'tile sm ' + color),
+            h('h3', null, no + '. ' + name),
+            n ? h('span', { class: 'topic-part-note' }, note) : null,
+            edit ? h('div', { class: 'topic-part-add' }, btns) : null),
+          n ? els : h('p', { class: 'topic-part-empty' }, 'Chưa có. Học sinh chưa thấy phần này.'));
+      };
       fill(content,
         h('button', { type: 'button', class: 'back topic-back', onclick: function () { delete courseTopicOpen[c.id]; drawContent(); } }, '← Tất cả chủ đề'),
         h('h2', { class: 'topic-title' }, open),
-        docs.length ? [sectionHead('Tài liệu'), h('div', { class: 'topic' }, h('div', { class: 'topic-items topic-flat' }, docs.map(function (it) { return docRow(it.x, c, d.topics, reload); })))] : null,
-        qs.length ? [sectionHead('Luyện tập'), h('div', { class: 'topic' }, h('div', { class: 'topic-items topic-flat' }, qs.map(function (it) { return quizRow(it.x, edit); })))] : null);
+        section('video', 't-rose', 'Video bài giảng', part.videos.length, part.videos.length + ' video',
+          addBtn('Video', function () { docForm(c, d.topics, null, reload, { video: true }); }),
+          [played.length ? h('div', { class: 'video-grid' }, played.map(function (x, i) { return videoCard(x, i, played, c, d.topics, reload); })) : null,
+            rows(otherVideos.map(toDoc))]),
+        section('book', 't-amber', 'Tài liệu', part.docs.length, part.docs.length + ' tài liệu',
+          addBtn('Tài liệu', function () { docForm(c, d.topics, null, reload); }),
+          rows(part.docs.map(toDoc))),
+        section('check', 't-green', 'Luyện tập', part.quizzes.length,
+          edit ? part.quizzes.length + ' bài' : 'Đã làm ' + nDone + '/' + part.quizzes.length,
+          [addBtn('Đề', function () { go('#/soan-de/' + encodeURIComponent(c.id)); }), addBtn('Flashcard', function () { go('#/soan-the/' + encodeURIComponent(c.id)); })],
+          rows(part.quizzes.map(function (x) { return quizRow(x, edit); }))));
     }
 
     // Một nút "Thêm" mở danh sách: Bài tập về nhà / Luyện tập / Tài liệu
@@ -2303,7 +2434,8 @@
           h('div', { class: 'add-menu-label' }, icon('check', 'tile sm t-green'), h('span', null, h('b', null, 'Luyện tập'), h('small', null, 'Học sinh làm nhiều lần, không hạn nộp'))),
           h('button', { type: 'button', class: 'add-sub', onclick: function (e) { addClose(e); go('#/soan-de/' + encodeURIComponent(c.id)); } }, h('span', null, h('b', null, '📝 Đề tự chấm'), h('small', null, 'Trắc nghiệm, trả lời ngắn'))),
           h('button', { type: 'button', class: 'add-sub', onclick: function (e) { addClose(e); go('#/soan-the/' + encodeURIComponent(c.id)); } }, h('span', null, h('b', null, '🃏 Flashcard'), h('small', null, 'Lật thẻ, ghép cặp, chọn đáp án')))),
-        h('button', { type: 'button', onclick: function (e) { addClose(e); docForm(c, d.topics, null, reload); } }, icon('book', 'tile sm t-amber'), h('span', null, h('b', null, 'Tài liệu'), h('small', null, 'File, link, video'))))) : null;
+        h('button', { type: 'button', onclick: function (e) { addClose(e); docForm(c, d.topics, null, reload); } }, icon('book', 'tile sm t-amber'), h('span', null, h('b', null, 'Tài liệu'), h('small', null, 'File hoặc link'))),
+        h('button', { type: 'button', onclick: function (e) { addClose(e); docForm(c, d.topics, null, reload, { video: true }); } }, icon('video', 'tile sm t-rose'), h('span', null, h('b', null, 'Video bài giảng'), h('small', null, 'Dán link YouTube'))))) : null;
 
     fill(app,
       h('a', { href: '#/lop', class: 'back' }, '← Lớp học'),
@@ -2510,6 +2642,23 @@
       })));
   }
 
+  /** Menu ⋯ của một tài liệu / video (thầy cô). */
+  function docMenu(doc, c, topics, reload) {
+    var what = isVideoDoc(doc) ? 'video' : 'tài liệu';
+    return rowMenu([
+      ['Sửa tên / chủ đề', function () { docForm(c, topics, doc, reload); }],
+      ['Xóa ' + what, function () {
+        confirmBox('Xóa ' + what + '?', (what === 'video' ? 'Video' : 'Tài liệu') + ' "' + doc.title + '" sẽ bị xóa khỏi khóa học. ' +
+          (doc.type === 'link' ? 'Nội dung ở đường link gốc vẫn còn.' : 'File gốc được chuyển vào Thùng rác của Google Drive.'), 'Xóa', function () {
+          return api('deleteDoc', { id: doc.id }).then(function () {
+            toast('Đã xóa ' + what + '.', 'success');
+            reload(function (d) { d.docs = d.docs.filter(function (x) { return x.id !== doc.id; }); });
+          });
+        });
+      }, true]
+    ]);
+  }
+
   function docRow(doc, c, topics, reload) {
     var edit = c.canEdit;
     var kind = doc.type === 'link' ? (/youtu\.?be/i.test(doc.url) ? ['VIDEO', 'k-video'] : ['LINK', 'k-link']) : fileKind(doc.mimeType, doc.fileName);
@@ -2517,19 +2666,7 @@
     var actions = doc.type === 'link'
       ? [h('a', { class: 'btn btn-sm', href: doc.url, target: '_blank', rel: 'noopener' }, 'Mở link')]
       : fileButtons(doc.title, { mimeType: doc.mimeType, name: doc.fileName }, 'doc:' + doc.id, fetcher);
-    if (edit) {
-      actions.push(rowMenu([
-        ['Sửa tên / chủ đề', function () { docForm(c, topics, doc, reload); }],
-        ['Xóa tài liệu', function () {
-          confirmBox('Xóa tài liệu?', 'Tài liệu "' + doc.title + '" sẽ bị xóa khỏi khóa học. File gốc được chuyển vào Thùng rác của Google Drive.', 'Xóa', function () {
-            return api('deleteDoc', { id: doc.id }).then(function () {
-              toast('Đã xóa tài liệu.', 'success');
-              reload(function (d) { d.docs = d.docs.filter(function (x) { return x.id !== doc.id; }); });
-            });
-          });
-        }, true]
-      ]));
-    }
+    if (edit) actions.push(docMenu(doc, c, topics, reload));
     var meta = [doc.uploadedBy, fmtDate(doc.uploadedAt), doc.type === 'file' ? fmtSize(doc.size) : null].filter(Boolean).join(' · ');
     return h('article', { class: 'item' },
       h('span', { class: 'kind ' + kind[1] }, kind[0]),
@@ -2635,6 +2772,7 @@
 
   /**
    * Thêm tài liệu (doc = null) hoặc sửa tên/nhánh/chủ đề/mô tả.
+   * opts.video: form thêm video bài giảng (chỉ dán link YouTube).
    * opts.courses: cho chọn lớp ngay trong form (Kho tài liệu miễn phí); opts.free: tích sẵn Miễn phí.
    */
   function docForm(c, topics, doc, onDone, opts) {
@@ -2642,7 +2780,7 @@
     var mode = 'file';
     var br = null;
     var brWrap = h('div');
-    var ti = topicInput(topics, doc ? doc.topic : '');
+    var ti = topicInput(topics, doc ? doc.topic : openTopicOf(c.id));
     function drawBranch() {
       br = branchSelect(c, doc ? doc.branch : '');
       fill(brWrap, br ? field('Nhánh', br) : null);
@@ -2669,14 +2807,14 @@
       });
       loadTopics();
     }
-    var title = h('input', { maxlength: '200', value: doc ? doc.title : '', placeholder: 'VD: Bài 3 – Phân số (lý thuyết + bài tập)' });
+    var title = h('input', { maxlength: '200', value: doc ? doc.title : '', placeholder: opts.video ? 'VD: Bài 1 – Cộng hai phân số khác mẫu số' : 'VD: Bài 3 – Phân số (lý thuyết + bài tập)' });
     var desc = h('textarea', { rows: '2', maxlength: '2000', placeholder: 'Ghi chú cho học sinh (không bắt buộc)' });
     desc.value = doc ? doc.description : '';
     var free = h('input', { type: 'checkbox', checked: doc ? !!doc.free : !!opts.free });
     var file = h('input', { type: 'file' });
-    var url = h('input', { type: 'url', placeholder: 'https://youtu.be/… hoặc link Google Drive, Quizizz…' });
+    var url = h('input', { type: 'url', placeholder: opts.video ? 'https://youtu.be/…' : 'https://youtu.be/… hoặc link Google Drive, Quizizz…' });
     var fileField = field('Chọn file (PDF, Word, ảnh… tối đa 20 MB)', file, 'PDF và ảnh: học sinh xem trực tiếp trên web hoặc tải về.');
-    var urlField = field('Đường link', url, 'Với video, hãy đăng lên YouTube (chế độ Không công khai) rồi dán link vào đây.');
+    var urlField = field(opts.video ? 'Link YouTube' : 'Đường link', url, 'Với video, hãy đăng lên YouTube (chế độ Không công khai) rồi dán link vào đây.');
     urlField.hidden = true;
     file.addEventListener('change', function () {
       var f = file.files[0];
@@ -2693,9 +2831,10 @@
     }
     tabFile.addEventListener('click', function () { setMode('file'); });
     tabLink.addEventListener('click', function () { setMode('link'); });
+    if (opts.video) setMode('link');
 
     var body = h('div', { class: 'form' },
-      doc ? null : h('div', { class: 'segmented' }, tabFile, tabLink),
+      doc || opts.video ? null : h('div', { class: 'segmented' }, tabFile, tabLink),
       courseSel ? field('Lớp', courseSel) : null,
       doc ? null : fileField, doc ? null : urlField,
       brWrap,
@@ -2706,8 +2845,8 @@
       doc && doc.free ? h('div', { class: 'field' },
         h('label', { class: 'check' }, free, '🎁 Miễn phí – khách xem được trong Mục lục các lớp')) : null);
 
-    modal(doc ? 'Sửa tài liệu' : 'Thêm tài liệu', body, function (close) {
-      var ok = h('button', { class: 'btn' }, doc ? 'Lưu' : 'Đăng tài liệu');
+    modal(doc ? (isVideoDoc(doc) ? 'Sửa video' : 'Sửa tài liệu') : opts.video ? 'Thêm video bài giảng' : 'Thêm tài liệu', body, function (close) {
+      var ok = h('button', { class: 'btn' }, doc ? 'Lưu' : opts.video ? 'Đăng video' : 'Đăng tài liệu');
       ok.addEventListener('click', function () {
         var params = { courseId: c.id, title: title.value.trim(), description: desc.value.trim(), topic: ti[0].value.trim(), branch: br ? br.value : '', free: free.checked };
         var job;
@@ -2726,13 +2865,14 @@
           });
         } else {
           if (!/^https?:\/\/\S+$/i.test(url.value.trim())) return toast('Đường link phải bắt đầu bằng http:// hoặc https://', 'error');
+          if (opts.video && !ytId(url.value)) return toast('Link này không phải link một video YouTube.', 'error');
           if (!params.title) return toast('Vui lòng nhập tiêu đề.', 'error');
           busy(ok, true, 'Đang lưu…');
           job = api('upload', Object.assign(params, { url: url.value.trim() }));
         }
         job.then(function () {
           close();
-          toast(doc ? 'Đã lưu.' : 'Đã đăng tài liệu.', 'success');
+          toast(doc ? 'Đã lưu.' : opts.video ? 'Đã đăng video.' : 'Đã đăng tài liệu.', 'success');
           if (doc) { doc.title = params.title; doc.description = params.description; doc.topic = params.topic; if (br) doc.branch = br.value; doc.free = params.free; }
           else if (br) setActiveBranch(c.id, br.value);
           onDone();
@@ -7888,7 +8028,7 @@
     if (!c.canEdit) return fill(app, errorBox('Bạn không có quyền soạn đề cho khóa này.'));
     var q = existing ? existing.quiz : null;
     var br = branchSelect(c, q ? (q.branch || existing.branch) : '');
-    var ti = topicInput(cd.topics, q ? q.topic : '');
+    var ti = topicInput(cd.topics, q ? q.topic : openTopicOf(c.id));
     var title = h('input', { maxlength: '200', value: q ? q.title : '', placeholder: 'VD: Từ vựng Toán – Tiếng Anh' });
     var desc = h('textarea', { rows: '2', maxlength: '2000', placeholder: 'Lời dặn cho học sinh (không bắt buộc)' });
     desc.value = existing ? existing.description || '' : '';
@@ -8220,7 +8360,7 @@
     if (!c.canEdit) return fill(app, errorBox('Bạn không có quyền soạn đề cho khóa này.'));
     var q = existing ? existing.quiz : null;
     var br = branchSelect(c, q ? (q.branch || existing.branch) : '');
-    var ti = topicInput(cd.topics, q ? q.topic : '');
+    var ti = topicInput(cd.topics, q ? q.topic : openTopicOf(c.id));
     var title = h('input', { maxlength: '200', value: q ? q.title : '', placeholder: 'VD: Luyện tập phân số – Đề 1' });
     var desc = h('textarea', { rows: '2', maxlength: '2000', placeholder: 'Lời dặn cho học sinh (không bắt buộc)' });
     desc.value = existing ? existing.description || '' : '';

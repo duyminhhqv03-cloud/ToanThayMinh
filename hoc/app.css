@@ -3355,12 +3355,57 @@ ol.student-list li:last-child { border-bottom: 0; }
 }
 .topic-card:hover { border-color: #9bb8aa; }
 .topic-card-name { font-weight: 700; font-size: 16px; }
-.topic-card-meta { font-size: 13px; color: var(--muted); }
+.topic-card-meta { display: flex; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.topic-stat { display: inline-flex; align-items: center; margin-right: 12px; white-space: nowrap; }
+.topic-stat .ic { background: none; margin-right: 4px; }
+.topic-stat .ic svg { width: 16px; height: 16px; }
 .topic-card .chev { position: absolute; right: 16px; top: 50%; margin-top: -12px; font-size: 22px; color: var(--muted); }
 .topic-back { background: none; border: 0; font: inherit; cursor: pointer; padding: 0; margin-bottom: 6px; }
 .topic-title { margin: 4px 0 12px; font-size: 22px; }
 .topic-flat { border-top: 0; }
 .topic-flat > .item:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.topic-flat > .item:only-child { border-radius: var(--radius); }
+
+/* Trang một chủ đề: 1. Video bài giảng → 2. Tài liệu → 3. Luyện tập */
+.topic-part { margin-bottom: 26px; }
+.topic-part-head { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.topic-part-head > * { margin-right: 10px; }
+.topic-part-head h3 { margin-top: 0; margin-bottom: 0; font-size: 18px; }
+.topic-part-note { font-size: 14px; color: var(--muted); }
+.topic-part-add { display: flex; margin-left: auto; margin-right: 0; }
+.topic-part-add .btn + .btn { margin-left: 8px; }
+.topic-part-empty { margin: 0; padding: 14px 18px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); font-size: 14.5px; }
+.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.video-card { position: relative; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
+.video-card:hover { border-color: #9bb8aa; }
+.video-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.video-thumb { display: block; position: relative; padding-top: 56.25%; background: #26332f; border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; overflow: hidden; }
+.video-thumb img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.video-play { position: absolute; top: 50%; left: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(0, 0, 0, .65); }
+.video-play::after { content: ''; position: absolute; top: 15px; left: 19px; border-style: solid; border-width: 9px 0 9px 15px; border-color: transparent transparent transparent #fff; }
+.video-open:hover .video-play { background: #e5484d; }
+.video-text { display: block; padding: 11px 14px 14px; }
+.video-no { display: block; font-size: 13px; color: var(--muted); }
+.video-name { display: block; font-weight: 700; font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.video-desc { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+.video-card .row-menu { position: absolute; top: 8px; right: 8px; }
+.video-card .row-menu summary { background: #fff; }
+.video-body { display: flex; align-items: center; justify-content: center; }
+.video-frame { width: 100%; height: 100%; max-width: 1280px; max-height: 720px; }
+.video-frame iframe { display: block; width: 100%; height: 100%; border: 0; background: #000; }
+.viewer-bar .icon-btn:disabled { opacity: .35; cursor: default; }
+@media (max-width: 640px) {
+  .video-frame { max-height: 56.25vw; }
+  /* Điện thoại: mỗi video một dòng gọn, ảnh nhỏ bên trái */
+  .video-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .video-open { display: flex; align-items: center; padding: 10px; }
+  .video-thumb { flex: none; width: 128px; height: 72px; padding-top: 0; border-radius: 10px; }
+  .video-play { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+  .video-play::after { top: 10px; left: 13px; border-width: 7px 0 7px 11px; }
+  .video-text { flex: 1; min-width: 0; padding: 0 4px 0 12px; }
+  .video-card .row-menu { top: 6px; right: 6px; }
+  .video-card.can-edit .video-text { padding-right: 40px; }
+}
 
 /* Giao bài cho một số học sinh */
 .who-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
