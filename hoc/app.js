@@ -7,7 +7,7 @@
   var API = String(window.API_URL || '').trim();
   var MAX_BYTES = 20 * 1024 * 1024;
   var MAX_FILES = 10;
-  var ROLE_LABEL = { admin: 'Admin', teacher: 'Giáo viên', student: 'Học sinh' };
+  var ROLE_LABEL = { admin: 'Admin', teacher: 'Giáo viên', student: 'Học sinh', khach: 'Khách – Bảng hình học' };
   var CONTACT = 'Thầy Minh – 0376 696 994';
   var NO_TOPIC = 'Chưa phân chủ đề';
   var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
@@ -1348,6 +1348,7 @@
     }
     if (!token) return renderLogin();
     if (!me) return boot();
+    if (me.role === 'khach') { refreshMe(); return renderGuest(); }
     if (parts[0] && ['khoa', 'bai', 'luyen', 'soan-de', 'soan-the', 'giao-bai', 'tai-khoan', 'hoc-phi', 'dau', 'dau-host', 'dau-demo', 'lop-truc-tiep'].indexOf(parts[0]) >= 0) refreshMe();
     window.scrollTo(0, 0);
     switch (parts[0]) {
@@ -1461,6 +1462,16 @@
         ),
         h('a', { href: '#/', class: 'btn btn-sm' }, 'Đăng nhập')
       );
+      return;
+    }
+    if (me.role === 'khach') {
+      setShell(false);
+      fill(navUser,
+        h('details', { class: 'user-menu' },
+          h('summary', { 'aria-label': 'Tài khoản' }, h('span', { class: 'ava', 'aria-hidden': 'true' }, initials(me.fullName)), h('span', { class: 'user-name' }, me.fullName)),
+          h('div', { class: 'user-menu-list' },
+            h('button', { onclick: function (e) { e.target.closest('details').open = false; changePassword(); } }, 'Đổi mật khẩu'),
+            h('button', { onclick: logout }, 'Đăng xuất'))));
       return;
     }
     var laGiaoVien = me.role === 'teacher' || me.role === 'admin';
@@ -1671,7 +1682,7 @@
         var back = null;
         try { back = sessionStorage.getItem('ttm_sau_dang_nhap'); sessionStorage.removeItem('ttm_sau_dang_nhap'); } catch (e2) { back = null; }
         if (back === 'may-tinh') { location.href = '../may-tinh/'; return; }
-        if (back === 'bang-hinh-hoc' && d.user && (d.user.role === 'teacher' || d.user.role === 'admin')) { location.href = '../bang-hinh-hoc/'; return; }
+        if (d.user && (d.user.role === 'khach' || (back === 'bang-hinh-hoc' && (d.user.role === 'teacher' || d.user.role === 'admin')))) { location.href = '../bang-hinh-hoc/'; return; }
         var afterHash = null;
         try { afterHash = sessionStorage.getItem('ttm_after_login'); sessionStorage.removeItem('ttm_after_login'); } catch (e3) { afterHash = null; }
         if (afterHash && afterHash.charAt(0) === '#') {
@@ -1737,6 +1748,15 @@
     return h('div', { class: 'page-head page-head-row' },
       h('div', null, h('h1', null, title), sub ? h('p', { class: 'muted' }, sub) : null),
       action || null);
+  }
+
+  /* Tài khoản khách: chỉ có Bảng hình học (máy chủ cũng chặn mọi lệnh khác) */
+  function renderGuest() {
+    window.scrollTo(0, 0);
+    fill(app,
+      pageHead('Xin chào, ' + me.fullName, 'Tài khoản của bạn dùng được Bảng hình học.'),
+      h('div', { class: 'hub-grid' },
+        hubCard('board', 'violet', 'Bảng hình học', 'Bảng vẽ hình, viết bảng khi dạy.', '../bang-hinh-hoc/')));
   }
 
   function renderAppsHub() {
@@ -8625,13 +8645,21 @@
     return Array.prototype.map.call(box.querySelectorAll('input:checked'), function (i) { return i.value; });
   }
   function roleSelect(value) {
-    return h('select', null, ['student', 'teacher', 'admin'].map(function (r) {
+    return h('select', null, ['student', 'teacher', 'khach', 'admin'].map(function (r) {
       return h('option', { value: r, selected: r === value }, ROLE_LABEL[r]);
     }));
   }
 
-  function showPassword(username, password) {
-    var text = 'Khu học tập Toán Thầy Minh\nĐịa chỉ: ' + loginUrl() + '\nTên đăng nhập: ' + username + '\nMật khẩu: ' + password;
+  /** Ẩn ô chọn khóa học khi vai trò là khách (khách không thuộc lớp nào). */
+  function hideCoursesForGuest(select, courseField) {
+    var sync = function () { courseField.style.display = select.value === 'khach' ? 'none' : ''; };
+    select.addEventListener('change', sync);
+    sync();
+    return courseField;
+  }
+
+  function showPassword(username, password, role) {
+    var text = (role === 'khach' ? 'Bảng hình học – Toán Thầy Minh' : 'Khu học tập Toán Thầy Minh') + '\nĐịa chỉ: ' + loginUrl() + '\nTên đăng nhập: ' + username + '\nMật khẩu: ' + password;
     modal('Thông tin đăng nhập', h('div', null,
       h('p', { class: 'muted' }, 'Mật khẩu chỉ hiện một lần. Hãy sao chép và gửi cho người dùng.'),
       h('pre', { class: 'cred' }, text)), function (close) {
@@ -8651,14 +8679,14 @@
     var nBtn = h('button', { class: 'btn', type: 'submit' }, 'Tạo tài khoản');
     var createForm = h('form', { class: 'form' },
       h('div', { class: 'row' }, field('Tên đăng nhập', nU, 'Chữ không dấu, số, dấu chấm'), field('Họ tên', nN), field('Vai trò', nR)),
-      h('div', { class: 'field' }, h('span', null, 'Khóa học (học sinh: khóa được học · giáo viên: khóa được đăng bài, chấm bài)'), nC),
+      hideCoursesForGuest(nR, h('div', { class: 'field' }, h('span', null, 'Khóa học (học sinh: khóa được học · giáo viên: khóa được đăng bài, chấm bài)'), nC)),
       h('div', null, nBtn));
     createForm.addEventListener('submit', function (e) {
       e.preventDefault();
       busy(nBtn, true);
       api('createUser', { username: nU.value, fullName: nN.value, role: nR.value, courses: checkedValues(nC) }).then(function (d) {
         busy(nBtn, false);
-        showPassword(d.user.username, d.password);
+        showPassword(d.user.username, d.password, d.user.role);
         renderUsers();
       }, function (err) { busy(nBtn, false); toast(err.message, 'error'); });
     });
@@ -8702,7 +8730,7 @@
     var search = h('input', { type: 'search', placeholder: 'Tìm theo tên hoặc tên đăng nhập…' });
     var filter = h('select', null,
       h('option', { value: '' }, 'Tất cả vai trò'),
-      ['student', 'teacher', 'admin'].map(function (r) { return h('option', { value: r }, ROLE_LABEL[r]); }));
+      ['student', 'teacher', 'khach', 'admin'].map(function (r) { return h('option', { value: r }, ROLE_LABEL[r]); }));
     var tbody = h('tbody');
     var countEl = h('span', { class: 'muted small' });
 
@@ -8719,6 +8747,7 @@
           h('td', { 'data-label': 'Họ tên' }, u.fullName),
           h('td', { 'data-label': 'Vai trò' }, h('span', { class: 'role-badge role-' + u.role }, ROLE_LABEL[u.role] || u.role)),
           h('td', { 'data-label': 'Khóa học' }, u.role === 'admin' ? h('span', { class: 'muted' }, 'Tất cả')
+            : u.role === 'khach' ? h('span', { class: 'muted' }, '—')
             : u.courses.length ? h('div', { class: 'chips' }, u.courses.map(function (id) { return h('span', { class: 'chip' }, nameOf[id] || id); }))
               : h('span', { class: 'muted' }, 'Chưa có')),
           h('td', { 'data-label': 'Trạng thái', class: 'status' }, u.active ? 'Hoạt động' : h('span', { class: 'err' }, 'Đã khóa')),
@@ -8758,7 +8787,7 @@
     modal('Sửa tài khoản ' + u.username, h('div', { class: 'form' },
       field('Họ tên', name),
       field('Vai trò', role),
-      h('div', { class: 'field' }, h('span', null, 'Khóa học'), checks),
+      hideCoursesForGuest(role, h('div', { class: 'field' }, h('span', null, 'Khóa học'), checks)),
       h('label', { class: 'check' }, active, 'Cho phép đăng nhập (bỏ chọn để khóa tài khoản)')), function (close) {
       var ok = h('button', { class: 'btn' }, 'Lưu');
       ok.addEventListener('click', function () {
@@ -8777,7 +8806,7 @@
 
   function resetPw(u) {
     confirmBox('Đặt lại mật khẩu?', 'Tạo mật khẩu mới cho ' + u.fullName + ' (' + u.username + '). Mật khẩu cũ sẽ không dùng được nữa.', 'Đặt lại', function () {
-      return api('resetPassword', { username: u.username }).then(function (d) { showPassword(d.username, d.password); });
+      return api('resetPassword', { username: u.username }).then(function (d) { showPassword(d.username, d.password, u.role); });
     });
   }
 

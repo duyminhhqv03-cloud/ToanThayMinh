@@ -5,6 +5,7 @@
  * Tùy chọn (đặt TRƯỚC khi nạp file này):
  *   window.DANG_NHAP_CHO = {
  *     vaiTro: ['teacher', 'admin'],      // chỉ các vai trò này (bỏ trống = ai đăng nhập cũng được)
+ *     cho: 'giáo viên',                  // ai được dùng, ghi trong thông báo
  *     an: 'body > *:not(#mt-khoa)',      // phần cần ẩn khi chưa được dùng
  *     ten: 'Bảng hình học',              // tên hiện trong thông báo
  *     quayLai: 'bang-hinh-hoc'           // đăng nhập xong Khu học tập đưa về trang này
@@ -92,9 +93,9 @@
     });
   }
 
-  var AI_DUNG = ROLES ? 'giáo viên của lớp Toán Thầy Minh' : 'học sinh và giáo viên của lớp Toán Thầy Minh';
+  var AI_DUNG = cfg.cho || (ROLES ? 'giáo viên của lớp Toán Thầy Minh' : 'học sinh và giáo viên của lớp Toán Thầy Minh');
   var MSG_CHUA = TEN + ' chỉ dành cho ' + AI_DUNG + '. Hãy đăng nhập bằng tài khoản Khu học tập để sử dụng.';
-  var MSG_QUYEN = TEN + ' chỉ dành cho giáo viên. Tài khoản đang đăng nhập không có quyền dùng trang này.';
+  var MSG_QUYEN = TEN + ' chỉ dành cho ' + (cfg.cho || 'giáo viên') + '. Tài khoản đang đăng nhập không có quyền dùng trang này.';
 
   if (!token) { lock(MSG_CHUA); return; }
   if (me && !roleOk(me)) { lock(MSG_QUYEN, false); }

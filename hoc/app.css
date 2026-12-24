@@ -30,6 +30,7 @@ body { background: var(--bg-alt); min-height: 100vh; }
 .role-badge { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
 .role-admin { background: #fde8e1; color: #b4401f; }
 .role-teacher { background: #e3edff; color: #1d4fbf; }
+.role-khach { background: #efe7fd; color: #6236b5; }
 .role-student { background: #eafaf4; color: var(--brand-dark); }
 
 /* Chung */
