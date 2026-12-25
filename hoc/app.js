@@ -2201,8 +2201,8 @@
     return t && t !== NO_TOPIC ? t : '';
   }
 
-  /** Xem video bài giảng ngay trên web; list = các video YouTube của chủ đề để chuyển trước / sau. */
-  function openVideo(list, i) {
+  /** Xem video bài giảng ngay trên web; list = các video YouTube của chủ đề để chuyển trước / sau; edit: thầy cô, có nút Mở YouTube. */
+  function openVideo(list, i, edit) {
     var body = h('div', { class: 'viewer-body video-body' });
     var title = h('strong', { class: 'viewer-title' });
     var info = h('span', { class: 'viewer-info' });
@@ -2212,7 +2212,7 @@
     var overlay = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Video bài giảng' },
       h('div', { class: 'viewer-bar' },
         h('button', { class: 'icon-btn', 'aria-label': 'Đóng', onclick: close }, '←'),
-        title, info, list.length > 1 ? [prev, next] : null, out),
+        title, info, list.length > 1 ? [prev, next] : null, edit ? out : null),
       body);
     function show(n) {
       i = n;
@@ -2248,7 +2248,7 @@
     var img = h('img', { src: 'https://i.ytimg.com/vi/' + ytId(doc.url) + '/mqdefault.jpg', alt: '', loading: 'lazy' });
     img.addEventListener('error', function () { img.remove(); });
     return h('article', { class: 'video-card' + (c.canEdit ? ' can-edit' : '') },
-      h('button', { type: 'button', class: 'video-open', onclick: function () { openVideo(list, i); } },
+      h('button', { type: 'button', class: 'video-open', onclick: function () { openVideo(list, i, c.canEdit); } },
         h('span', { class: 'video-thumb' }, img, h('span', { class: 'video-play', 'aria-hidden': 'true' })),
         h('span', { class: 'video-text' },
           h('span', { class: 'video-no' }, 'Video ' + (i + 1)),
