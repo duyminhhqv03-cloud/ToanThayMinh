@@ -2160,9 +2160,21 @@
     return m ? m[1] : '';
   }
 
-  /** Tài liệu là video: link YouTube hoặc file video tải lên. */
+  /**
+   * Tên video trong kho riêng của lớp (Cloudflare R2, dịch vụ video-bai-giang) có trong đường link, vd 'toan5/cd01-d1-…'
+   * ('' nếu không phải). Chỉ giữ tên, còn địa chỉ lấy ở VIDEO_GOC (config.js): đổi địa chỉ thì không phải sửa từng video.
+   */
+  function khoVideo(url) {
+    var m = /^https:\/\/video-bai-giang\.[\w.-]+\/([\w\/-]+)\.mp4(?:[?#]|$)/i.exec(String(url || ''));
+    return m && window.VIDEO_GOC ? m[1] : '';
+  }
+
+  /** Video xem được ngay trên web: YouTube hoặc kho riêng. */
+  function xemTrenWeb(url) { return !!(ytId(url) || khoVideo(url)); }
+
+  /** Tài liệu là video: link YouTube, video trong kho riêng hoặc file video tải lên. */
   function isVideoDoc(doc) {
-    return doc.type === 'link' ? /youtu\.?be/i.test(doc.url || '') : /^video\//.test(doc.mimeType || '');
+    return doc.type === 'link' ? /youtu\.?be/i.test(doc.url || '') || !!khoVideo(doc.url) : /^video\//.test(doc.mimeType || '');
   }
 
   /**
@@ -2201,7 +2213,44 @@
     return t && t !== NO_TOPIC ? t : '';
   }
 
-  /** Xem video bài giảng ngay trên web; list = các video YouTube của chủ đề để chuyển trước / sau; edit: thầy cô, có nút Mở YouTube. */
+  /**
+   * Trình phát video trong kho riêng. Link phát do kho ký, tự hết hạn sau vài giờ nên xin lúc mở;
+   * đang xem mà link hết hạn (để máy lâu) thì xin link mới rồi xem tiếp từ chỗ cũ.
+   */
+  function khoPlayer(ten) {
+    var box = h('div', { class: 'video-frame' });
+    var lanLoi = 0;
+    function baoLoi(msg) {
+      fill(box, h('div', { class: 'video-loi' }, h('p', null, msg),
+        h('button', { type: 'button', class: 'btn btn-light', onclick: function () { lanLoi = 0; mo(0); } }, 'Thử lại')));
+    }
+    function mo(tu) {
+      fill(box, loading());
+      fetch(window.VIDEO_GOC + '/' + ten + '.mp4?ky=1').then(function (r) {
+        if (!r.ok) throw new Error(r.status === 404 ? 'Không tìm thấy video này. Em báo thầy cô nhé.' : 'Chưa mở được video.');
+        return r.json();
+      }).then(function (d) {
+        if (!box.parentNode) return; // đã đóng hoặc chuyển video khác
+        var v = h('video', { src: d.url, controls: true, autoplay: true, playsinline: '', preload: 'auto', controlslist: 'nodownload' });
+        v.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        if (tu) v.addEventListener('loadedmetadata', function () { v.currentTime = tu; });
+        v.addEventListener('playing', function () { lanLoi = 0; });
+        v.addEventListener('timeupdate', function () { if (v.currentTime) tu = v.currentTime; });
+        v.addEventListener('error', function () {
+          if (!box.parentNode) return;
+          if (++lanLoi > 2) return baoLoi('Video bị ngắt. Em kiểm tra mạng rồi thử lại nhé.');
+          mo(tu);
+        });
+        fill(box, v);
+        var p = v.play && v.play();
+        if (p && p.catch) p.catch(function () {}); // trình duyệt chặn tự phát: học sinh bấm nút phát
+      }).catch(function (e) { baoLoi(e instanceof TypeError ? 'Chưa kết nối được. Em kiểm tra mạng rồi thử lại nhé.' : e.message); });
+    }
+    mo(0);
+    return box;
+  }
+
+  /** Xem video bài giảng ngay trên web; list = các video xem được (YouTube, kho riêng) của chủ đề để chuyển trước / sau; edit: thầy cô, có nút Mở YouTube. */
   function openVideo(list, i, edit) {
     var body = h('div', { class: 'viewer-body video-body' });
     var title = h('strong', { class: 'viewer-title' });
@@ -2214,7 +2263,9 @@
         h('button', { class: 'icon-btn', 'aria-label': 'Đóng', onclick: close }, '←'),
         title, info, list.length > 1 ? [prev, next] : null, edit ? out : null),
       body);
+    function dung() { var v = body.querySelector('video'); if (v) v.pause(); }
     function show(n) {
+      dung();
       i = n;
       var v = list[i];
       var at = /[?&#](?:t|start)=(\d+)s?(?:[&#]|$)/.exec(v.url);
@@ -2223,13 +2274,16 @@
       prev.disabled = i === 0;
       next.disabled = i === list.length - 1;
       out.href = v.url;
-      fill(body, h('div', { class: 'video-frame' }, h('iframe', {
+      out.hidden = !ytId(v.url);
+      fill(body, khoVideo(v.url) ? khoPlayer(khoVideo(v.url)) : h('div', { class: 'video-frame' }, h('iframe', {
         src: 'https://www.youtube-nocookie.com/embed/' + ytId(v.url) + '?autoplay=1&playsinline=1&rel=0' + (at ? '&start=' + at[1] : ''),
         title: v.title, allow: 'autoplay; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true,
         referrerpolicy: 'strict-origin-when-cross-origin'
       })));
     }
     function close() {
+      dung();
+      fill(body);
       overlay.remove();
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('hashchange', close);
@@ -2243,9 +2297,9 @@
     show(i);
   }
 
-  /** Thẻ một video bài giảng: ảnh bìa YouTube, số thứ tự, tên. */
+  /** Thẻ một video bài giảng: ảnh bìa, số thứ tự, tên. */
   function videoCard(doc, i, list, c, topics, reload) {
-    var img = h('img', { src: 'https://i.ytimg.com/vi/' + ytId(doc.url) + '/mqdefault.jpg', alt: '', loading: 'lazy' });
+    var img = h('img', { src: khoVideo(doc.url) ? window.VIDEO_GOC + '/' + khoVideo(doc.url) + '.jpg' : 'https://i.ytimg.com/vi/' + ytId(doc.url) + '/mqdefault.jpg', alt: '', loading: 'lazy' });
     img.addEventListener('error', function () { img.remove(); });
     return h('article', { class: 'video-card' + (c.canEdit ? ' can-edit' : '') },
       h('button', { type: 'button', class: 'video-open', onclick: function () { openVideo(list, i, c.canEdit); } },
@@ -2389,7 +2443,7 @@
       // Trang một chủ đề, theo thứ tự học: 1. Video bài giảng → 2. Tài liệu → 3. Luyện tập.
       // Học sinh chỉ thấy phần đã có bài; thầy cô thấy đủ 3 phần, mỗi phần có nút thêm.
       var part = topicParts(groups[open]);
-      var played = part.videos.filter(function (x) { return x.type === 'link' && ytId(x.url); });
+      var played = part.videos.filter(function (x) { return x.type === 'link' && xemTrenWeb(x.url); });
       var otherVideos = part.videos.filter(function (x) { return played.indexOf(x) < 0; });
       var nDone = part.quizzes.filter(quizDone).length;
       var rows = function (els) { return els.length ? h('div', { class: 'topic' }, h('div', { class: 'topic-items topic-flat' }, els)) : null; };
@@ -2661,7 +2715,7 @@
 
   function docRow(doc, c, topics, reload) {
     var edit = c.canEdit;
-    var kind = doc.type === 'link' ? (/youtu\.?be/i.test(doc.url) ? ['VIDEO', 'k-video'] : ['LINK', 'k-link']) : fileKind(doc.mimeType, doc.fileName);
+    var kind = doc.type === 'link' ? (isVideoDoc(doc) ? ['VIDEO', 'k-video'] : ['LINK', 'k-link']) : fileKind(doc.mimeType, doc.fileName);
     var fetcher = function () { return api('file', { id: doc.id }); };
     var actions = doc.type === 'link'
       ? [h('a', { class: 'btn btn-sm', href: doc.url, target: '_blank', rel: 'noopener' }, 'Mở link')]
@@ -2865,7 +2919,7 @@
           });
         } else {
           if (!/^https?:\/\/\S+$/i.test(url.value.trim())) return toast('Đường link phải bắt đầu bằng http:// hoặc https://', 'error');
-          if (opts.video && !ytId(url.value)) return toast('Link này không phải link một video YouTube.', 'error');
+          if (opts.video && !xemTrenWeb(url.value.trim())) return toast('Link này không phải link một video YouTube.', 'error');
           if (!params.title) return toast('Vui lòng nhập tiêu đề.', 'error');
           busy(ok, true, 'Đang lưu…');
           job = api('upload', Object.assign(params, { url: url.value.trim() }));
@@ -2960,7 +3014,7 @@
         if (nQuizzes) counts.push(nQuizzes + ' bài luyện tập');
 
         var itemEls = list.map(function (it) {
-          var isYt = it.type === 'link' && /youtu\.?be/i.test(it.url || '');
+          var isYt = it.type === 'link' && isVideoDoc(it);
           var icon = it.kind === 'quiz' ? '✏️' : (isYt ? '🎬' : '📄');
           var right;
           if (it.free) {

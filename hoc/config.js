@@ -13,3 +13,6 @@ window.FIREBASE_CONFIG = {
   projectId: 'toan-thay-minh',
   appId: '1:579054401271:web:ddda2efd8bbc51f87885f2'
 };
+
+// Kho video bài giảng riêng (Cloudflare R2 + dịch vụ video-bai-giang). Đổi địa chỉ thì chỉ sửa ở đây.
+window.VIDEO_GOC = 'https://video-bai-giang.video-r2.workers.dev';

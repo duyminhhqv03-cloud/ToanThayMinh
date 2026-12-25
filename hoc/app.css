@@ -3392,7 +3392,9 @@ ol.student-list li:last-child { border-bottom: 0; }
 .video-card .row-menu summary { background: #fff; }
 .video-body { display: flex; align-items: center; justify-content: center; }
 .video-frame { width: 100%; height: 100%; max-width: 1280px; max-height: 720px; }
-.video-frame iframe { display: block; width: 100%; height: 100%; border: 0; background: #000; }
+.video-frame iframe, .video-frame video { display: block; width: 100%; height: 100%; border: 0; background: #000; }
+.video-loi { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 20px; color: #fff; text-align: center; }
+.video-loi p { margin: 0 0 14px; }
 .viewer-bar .icon-btn:disabled { opacity: .35; cursor: default; }
 @media (max-width: 640px) {
   .video-frame { max-height: 56.25vw; }
