@@ -1,6 +1,8 @@
 /* Hỏi thầy – nhắn tin 1–1 học sinh ↔ thầy cô của lớp (Toán Thầy Minh)
  * Trang danh sách (#/hoi-thay), hội thoại học sinh (#/hoi-thay/<courseId>),
  * hội thoại thầy cô (#/hoi-thay/<courseId>/<username>).
+ * Bong bóng chat kiểu Messenger (cuối file): mở chính các màn trên trong khung nổi, không rời trang đang xem.
+ * Mỗi màn vẽ vào một "chỗ chứa" (host): pageHost = cả trang, panelHost = khung nổi.
  * ES5 thuần; dùng tiện ích window.TTM, không dùng innerHTML với dữ liệu người dùng.
  */
 (function () {
@@ -74,34 +76,59 @@
     return (e && e.message) || 'Có lỗi xảy ra.';
   }
 
+  /* ═════════ Chỗ chứa ═════════ */
+
+  /** Cả trang: màn sống tới khi chuyển trang. */
+  function pageHost() {
+    var seq = T.getSeq();
+    return {
+      panel: false,
+      root: T.app,
+      alive: function () { return T.isCurrent(seq); },
+      visible: function () { return true; },
+      open: function (c, st) { location.replace('#/hoi-thay' + (c ? '/' + encodeURIComponent(c) + (st ? '/' + encodeURIComponent(st) : '') : '')); },
+      guard: function (isDirty, msg, onLeave) { T.setLeaveGuard(isDirty, msg, onLeave); },
+      buttons: function () { return null; },
+      onShow: function () {}
+    };
+  }
+
   /* ═════════ Danh sách hội thoại (#/hoi-thay) ═════════ */
 
-  function renderList() {
-    var seq = T.getSeq();
+  function renderList(host) {
+    host = host || pageHost();
     var me = T.getMe();
     if (!me) return;
     var isStaff = me.role !== 'student';
     var box = h('div', null, T.loading('Đang tải tin nhắn…'));
-    fill(T.app,
-      T.pageHead(
-        isStaff ? 'Tin nhắn học sinh' : 'Hỏi thầy',
-        isStaff ? 'Xem và trả lời câu hỏi riêng của học sinh trong lớp.' : 'Chọn lớp để nhắn tin riêng với thầy cô.'
-      ),
-      box);
+    if (host.panel) {
+      fill(host.root, h('div', { class: 'qa-shell' },
+        h('div', { class: 'qa-head' },
+          h('div', { class: 'qa-head-info' }, h('h1', { class: 'qa-head-title' }, isStaff ? 'Tin nhắn học sinh' : 'Hỏi thầy')),
+          host.buttons()),
+        h('div', { class: 'qa-panel-list' }, box)));
+    } else {
+      fill(host.root,
+        T.pageHead(
+          isStaff ? 'Tin nhắn học sinh' : 'Hỏi thầy',
+          isStaff ? 'Xem và trả lời câu hỏi riêng của học sinh trong lớp.' : 'Chọn lớp để nhắn tin riêng với thầy cô.'
+        ),
+        box);
+    }
 
     Promise.all([T.getCourses(), T.api('qaList')]).then(function (res) {
-      if (!T.isCurrent(seq)) return;
+      if (!host.alive()) return;
       var courses = res[0] || [];
       var threads = (res[1] && res[1].threads) || [];
-      if (!isStaff) drawStudentList(box, courses, threads);
+      if (!isStaff) drawStudentList(box, courses, threads, host);
       else drawStaffInbox(box, courses, threads);
     }, function (e) {
-      if (!T.isCurrent(seq)) return;
-      fill(box, T.errorBox(errText(e), renderList));
+      if (!host.alive()) return;
+      fill(box, T.errorBox(errText(e), function () { renderList(host); }));
     });
   }
 
-  function drawStudentList(box, courses, threads) {
+  function drawStudentList(box, courses, threads, host) {
     var cs = T.mergedCourses(courses);
     if (!cs.length) {
       fill(box, h('div', { class: 'panel empty' }, h('p', null, 'Em chưa có lớp nào.')));
@@ -109,7 +136,7 @@
     }
     // Em chỉ có một lớp → mở thẳng hội thoại
     if (cs.length === 1) {
-      location.replace('#/hoi-thay/' + encodeURIComponent(cs[0].id));
+      host.open(cs[0].id);
       return;
     }
     var byCourse = {};
@@ -211,33 +238,39 @@
 
   /* ═════════ Màn hội thoại (#/hoi-thay/<courseId>[/<username>]) ═════════ */
 
-  function renderThread(courseId, student) {
-    var seq = T.getSeq();
+  function renderThread(courseId, student, host) {
+    host = host || pageHost();
     var me = T.getMe();
     if (!me) return;
     var isStaff = me.role !== 'student';
     if (isStaff && !student) {
-      location.replace('#/hoi-thay');
+      host.open();
       return;
     }
-    fill(T.app, T.loading('Đang mở hội thoại…'));
+    fill(host.root, host.panel
+      ? h('div', { class: 'qa-shell' }, h('div', { class: 'qa-head' }, h('div', { class: 'qa-head-info' }), host.buttons()), T.loading('Đang mở hội thoại…'))
+      : T.loading('Đang mở hội thoại…'));
 
     Promise.all([
       T.getCourses().catch(function () { return []; }),
       T.api('qaThread', { courseId: courseId, student: isStaff ? student : '' })
     ]).then(function (res) {
-      if (!T.isCurrent(seq)) return;
+      if (!host.alive()) return;
       var courses = res[0] || [];
       var data = res[1] || {};
       T.forgetQaList();
-      mountThread(seq, me, isStaff, courseId, courses, data);
+      mountThread(host, me, isStaff, courseId, courses, data);
     }, function (e) {
-      if (!T.isCurrent(seq)) return;
-      fill(T.app, T.errorBox(errText(e), function () { renderThread(courseId, student); }));
+      if (!host.alive()) return;
+      var err = T.errorBox(errText(e), function () { renderThread(courseId, student, host); });
+      fill(host.root, host.panel
+        ? h('div', { class: 'qa-shell' }, h('div', { class: 'qa-head' },
+            h('a', { class: 'qa-back', href: '#/hoi-thay', 'aria-label': 'Quay lại' }, '←'), h('div', { class: 'qa-head-info' }), host.buttons()), err)
+        : err);
     });
   }
 
-  function mountThread(seq, me, isStaff, courseId, courses, initial) {
+  function mountThread(host, me, isStaff, courseId, courses, initial) {
     var course = courses.filter(function (c) { return c.id === courseId; })[0] || null;
     var merged = T.mergedCourses(courses);
     var canonicalStudent = initial.student || (isStaff ? '' : me.username);
@@ -257,7 +290,7 @@
     var missed = false;                // còn tin của bên kia chưa tải
     var waiting = !!initial.waiting;   // tin cuối là của học sinh, thầy cô chưa trả lời
 
-    var backHref = (!isStaff && merged.length <= 1) ? '#/' : '#/hoi-thay';
+    var backHref = (!isStaff && merged.length <= 1) ? (host.panel ? '' : '#/') : '#/hoi-thay';
     var headTitle = isStaff ? studentName : ('Hỏi thầy · ' + courseLabel(course, courseId));
     var headSub = isStaff ? courseLabel(course, courseId) : (course && course.teachers && course.teachers.length ? course.teachers.join(', ') : 'Thầy cô của lớp');
 
@@ -276,29 +309,43 @@
     var camInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
     var camBtn = h('button', {
       type: 'button',
-      class: 'btn btn-sm btn-ghost qa-tool-btn',
+      class: 'qa-tool-btn',
+      'aria-label': 'Chụp ảnh',
+      title: 'Chụp ảnh',
       onclick: function () { camInput.click(); }
-    }, '📷 Chụp ảnh');
+    }, T.icon('camera'));
     var pickBtn = h('button', {
       type: 'button',
-      class: 'btn btn-sm btn-ghost qa-tool-btn',
+      class: 'qa-tool-btn',
+      'aria-label': 'Chọn ảnh hoặc file PDF',
+      title: 'Chọn ảnh hoặc file PDF',
       onclick: function () { fileInput.click(); }
-    }, 'Chọn ảnh / file');
+    }, T.icon('image'));
+    var statusEl = h('div', { class: 'qa-status', role: 'status', hidden: true });
 
     var ta = h('textarea', {
       class: 'qa-input',
       rows: '1',
       maxlength: String(QA_MAX_TEXT),
-      placeholder: isStaff ? 'Nhập tin nhắn cho học sinh…' : 'Nhập câu hỏi cho thầy cô…',
+      placeholder: isStaff ? 'Nhập tin nhắn…' : 'Nhập câu hỏi…',
       'aria-label': isStaff ? 'Tin nhắn cho học sinh' : 'Câu hỏi cho thầy cô'
     });
     ta.value = drafts[dKey] || '';
 
     var sendBtn = h('button', {
       type: 'button',
-      class: 'btn qa-send-btn',
+      class: 'qa-send-btn',
+      'aria-label': 'Gửi',
+      title: 'Gửi',
       onclick: function () { doSend(); }
-    }, 'Gửi');
+    }, T.icon('send'));
+
+    function setSending(text) {
+      sending = !!text;
+      sendBtn.disabled = sending;
+      statusEl.textContent = text || '';
+      statusEl.hidden = !text;
+    }
 
     function autoSize() {
       ta.style.height = 'auto';
@@ -435,7 +482,7 @@
     function deleteMsg(m) {
       T.confirmBox('Xóa tin nhắn này?', 'Tin nhắn và file đính kèm sẽ bị xóa khỏi hội thoại.', 'Xóa', function () {
         return T.api('qaDelete', { messageId: m.id }).then(function (r) {
-          if (stopped || !T.isCurrent(seq)) return;
+          if (stopped || !host.alive()) return;
           takeRev(r);
           messages = messages.filter(function (x) { return x.id !== m.id; });
           lastChangeAt = Date.now();
@@ -510,8 +557,7 @@
         return;
       }
       var snapshot = picked.slice();
-      sending = true;
-      T.busy(sendBtn, true, snapshot.length ? 'Đang gửi ảnh…' : 'Đang gửi…');
+      setSending(snapshot.length ? 'Đang gửi ảnh…' : 'Đang gửi…');
 
       Promise.all(snapshot.map(function (p) {
         var f = p.file;
@@ -534,13 +580,12 @@
           files: payloadFiles
         });
       }).then(function (r) {
-        sending = false;
-        T.busy(sendBtn, false);
+        setSending('');
         // Gửi xong thì bỏ chữ nháp; chữ gõ thêm trong lúc đang gửi được giữ lại.
         if (ta.value === sentRaw) ta.value = '';
         else if (ta.value.indexOf(sentRaw) === 0) ta.value = ta.value.slice(sentRaw.length).replace(/^\s+/, '');
         drafts[dKey] = ta.value;
-        if (stopped || !T.isCurrent(seq)) { T.forgetQaList(); return; }
+        if (stopped || !host.alive()) { T.forgetQaList(); return; }
         autoSize();
         snapshot.forEach(function (p) {
           if (p.url) URL.revokeObjectURL(p.url);
@@ -559,8 +604,7 @@
         drawMessages({ forceBottom: true });
         schedulePoll(missed ? 200 : POLL_FAST);
       }, function (e) {
-        sending = false;
-        T.busy(sendBtn, false);
+        setSending('');
         // Lỗi: giữ nguyên chữ và ảnh đã chọn
         T.toast(errText(e), 'error');
       });
@@ -574,13 +618,14 @@
     function schedulePoll(ms) {
       clearTimeout(pollTimer);
       pollTimer = null;
-      if (stopped || !T.isCurrent(seq) || document.hidden) return;
+      if (stopped || !host.alive() || !host.visible() || document.hidden) return;
       pollTimer = setTimeout(doPoll, typeof ms === 'number' ? ms : pollDelay());
     }
 
     /** Khung chat vừa khít từ chỗ bắt đầu tới thanh menu dưới (có thể có dải "Cài app" phía trên), để ô nhập không bị che. */
     function fitShell() {
-      if (stopped || !T.isCurrent(seq)) { stopPoll(); return; }
+      if (stopped || !host.alive()) { stopPoll(); return; }
+      if (host.panel) return; // khung nổi tự co theo CSS
       var nav = document.querySelector('.tab-bar');
       var top = shell.getBoundingClientRect().top + (window.pageYOffset || 0);
       var bottom = (nav && nav.offsetHeight) || 0;
@@ -600,7 +645,7 @@
     }
 
     function onVis() {
-      if (stopped || !T.isCurrent(seq)) { stopPoll(); return; }
+      if (stopped || !host.alive()) { stopPoll(); return; }
       if (document.hidden) {
         clearTimeout(pollTimer);
         pollTimer = null;
@@ -611,7 +656,7 @@
 
     function doPoll() {
       pollTimer = null;
-      if (stopped || !T.isCurrent(seq) || document.hidden || polling) return;
+      if (stopped || !host.alive() || !host.visible() || document.hidden || polling) return;
       if (sending) { schedulePoll(POLL_FAST); return; }
       polling = true;
       T.api('qaThread', {
@@ -620,7 +665,7 @@
         rev: rev
       }).then(function (r) {
         polling = false;
-        if (stopped || !T.isCurrent(seq)) return;
+        if (stopped || !host.alive()) return;
         // Câu trả lời cũ về muộn (mình vừa gửi/xóa xong) thì bỏ qua.
         if (r && !r.same && Number(r.rev) >= rev) {
           missed = false;
@@ -638,14 +683,14 @@
         schedulePoll();
       }, function () {
         polling = false;
-        if (stopped || !T.isCurrent(seq)) return;
+        if (stopped || !host.alive()) return;
         // Lỗi mạng khi hỏi ngầm thì im lặng
         schedulePoll();
       });
     }
 
     document.addEventListener('visibilitychange', onVis);
-    T.setLeaveGuard(
+    host.guard(
       function () { return picked.length > 0; },
       isStaff
         ? 'Bạn còn ảnh/file chưa gửi. Rời trang sẽ bỏ các ảnh/file đang chọn?'
@@ -662,7 +707,7 @@
       T.api('qaDone', { courseId: courseId, student: canonicalStudent, rev: rev }).then(function (r) {
         T.busy(doneBtn, false);
         T.forgetQaList();
-        if (stopped || !T.isCurrent(seq)) return;
+        if (stopped || !host.alive()) return;
         if (!r.done) { schedulePoll(200); return T.toast('Em vừa nhắn thêm tin mới.'); }
         waiting = false;
         doneBtn.hidden = true;
@@ -671,11 +716,12 @@
     });
 
     var header = h('div', { class: 'qa-head' },
-      h('a', { class: 'qa-back', href: backHref, 'aria-label': 'Quay lại' }, '←'),
+      backHref ? h('a', { class: 'qa-back', href: backHref, 'aria-label': 'Quay lại' }, '←') : null,
       h('div', { class: 'qa-head-info' },
         h('h1', { class: 'qa-head-title' }, headTitle),
         headSub ? h('div', { class: 'qa-head-sub' }, headSub) : null),
-      doneBtn);
+      doneBtn,
+      host.buttons());
 
     var notice = !isStaff
       ? h('div', { class: 'qa-notice' }, 'Chỉ em và thầy cô của lớp đọc được. Thầy cô trả lời khi rảnh nhé.')
@@ -683,8 +729,8 @@
 
     var composer = h('div', { class: 'qa-composer' },
       picksEl,
-      h('div', { class: 'qa-tools' }, camBtn, pickBtn, camInput, fileInput),
-      h('div', { class: 'qa-input-row' }, ta, sendBtn));
+      statusEl,
+      h('div', { class: 'qa-input-row' }, camBtn, pickBtn, camInput, fileInput, ta, sendBtn));
 
     var shell = h('div', { class: 'qa-shell' },
       header,
@@ -692,17 +738,339 @@
       h('div', { class: 'qa-body-wrap' }, listEl, newBtn),
       composer);
 
-    fill(T.app, shell);
+    fill(host.root, shell);
     fitShell();
     window.addEventListener('resize', fitShell);
-    fitTimer = setInterval(fitShell, 1000); // dải "Cài app" có thể hiện muộn hoặc bị đóng
+    if (!host.panel) fitTimer = setInterval(fitShell, 1000); // dải "Cài app" có thể hiện muộn hoặc bị đóng
     autoSize();
     drawMessages({ forceBottom: true });
     schedulePoll(POLL_FAST);
+    // Mở lại khung nổi sau khi thu nhỏ: giữ nguyên chữ, ảnh đang chọn; lấy tin mới ngay.
+    host.onShow = function () {
+      autoSize();
+      if (stick) scrollToBottom();
+      if (!polling) schedulePoll(50);
+    };
   }
 
+  /* ═════════ Bong bóng chat (kiểu Messenger) ═════════ */
+
+  var HEAD_SIZE = 60;
+  var LIST_POLL = 90000;      // hỏi tin mới 90 giây/lần khi đang xem web
+  var POS_KEY = 'ttm_chat_pos';
+  var HIDE_ON = /^(dau|dau-host|dau-demo|lop-truc-tiep|hoi-thay)$/; // trò chơi cả lớp, và trang chat đầy đủ
+
+  var head = null, badge = null, teaser = null, panel = null;
+  var user = '';              // tài khoản đang gắn với bong bóng
+  var host = null;            // màn đang mở trong khung (giữ lại khi thu nhỏ)
+  var target = null;          // { c, st } hội thoại đang mở; null = danh sách
+  var opened = false;
+  var unreadList = [];
+  var listTimer = null;
+  var teaseTimer = null;
+  var pos = { side: 'r', y: 1 }; // y: 0 = trên cùng, 1 = dưới cùng
+  var dragged = false;
+
+  function section() { return location.hash.replace(/^#\/?/, '').split('/')[0]; }
+  function bubbleAllowed() {
+    var me = T.getMe();
+    return !!me && me.role !== 'khach' && !HIDE_ON.test(section()) && (' ' + document.body.className + ' ').indexOf(' demo-frame ') < 0;
+  }
+  function small() { return window.innerWidth < 700; }
+
+  function bounds() {
+    var nav = document.querySelector('.tab-bar');
+    var bottom = (nav && nav.offsetHeight) || 0;
+    return { top: 70, bottom: Math.max(80, window.innerHeight - bottom - HEAD_SIZE - 16) };
+  }
+
+  function placeHead() {
+    if (!head) return;
+    var b = bounds();
+    var w = document.documentElement.clientWidth;
+    var y = Math.round(b.top + (b.bottom - b.top) * pos.y);
+    head.style.left = (pos.side === 'l' ? sideLeft() + 12 : w - HEAD_SIZE - 16) + 'px';
+    head.style.top = y + 'px';
+    head.className = 'chat-head' + (pos.side === 'l' ? ' at-left' : '') + (opened ? ' is-open' : '');
+    placePanel();
+  }
+  /** Mép trái vùng nội dung (máy tính có thanh menu bên trái). */
+  function sideLeft() {
+    var n = document.querySelector('.side-nav');
+    return (n && n.offsetWidth) || 0;
+  }
+
+  function placePanel() {
+    if (!panel || !opened) return;
+    var st = panel.style;
+    if (small()) {
+      // Điện thoại: gần kín màn hình; khi bàn phím hiện thì co theo phần còn nhìn thấy.
+      var vv = window.visualViewport;
+      var vh = vv ? vv.height : window.innerHeight;
+      var off = vv ? vv.offsetTop : 0;
+      st.left = '0px';
+      st.width = '100%';
+      st.top = (off + 10) + 'px';
+      st.height = (vh - 10) + 'px';
+      return;
+    }
+    var hgt = Math.min(600, window.innerHeight - 32);
+    var headTop = parseFloat(head.style.top) || 0;
+    var headLeft = parseFloat(head.style.left) || 0;
+    st.width = '384px';
+    st.height = hgt + 'px';
+    st.top = Math.max(16, Math.min(window.innerHeight - hgt - 16, headTop + HEAD_SIZE - hgt)) + 'px';
+    st.left = (pos.side === 'l' ? headLeft + HEAD_SIZE + 12 : headLeft - 384 - 12) + 'px';
+  }
+
+  function build() {
+    if (head) return;
+    try {
+      var p = JSON.parse(T.store.get(POS_KEY) || 'null');
+      if (p && (p.side === 'l' || p.side === 'r') && p.y >= 0 && p.y <= 1) pos = p;
+    } catch (e) { /* dùng chỗ mặc định */ }
+    badge = h('span', { class: 'chat-badge', hidden: true });
+    head = h('button', { type: 'button', class: 'chat-head', 'aria-label': 'Mở khung chat' },
+      T.icon('chat', 'chat-ic-open'), T.icon('down', 'chat-ic-close'), badge);
+    teaser = h('button', { type: 'button', class: 'chat-teaser', hidden: true });
+    panel = h('div', { class: 'chat-panel', role: 'dialog', 'aria-label': 'Khung chat', hidden: true });
+    document.body.appendChild(panel);
+    document.body.appendChild(teaser);
+    document.body.appendChild(head);
+
+    head.addEventListener('click', function () {
+      if (dragged) { dragged = false; return; }
+      if (opened) minimize(); else openFromHead();
+    });
+    head.addEventListener('touchstart', function (e) { if (e.touches.length === 1) startDrag(e.touches[0], true); });
+    head.addEventListener('mousedown', function (e) { if (e.button === 0) { e.preventDefault(); startDrag(e, false); } });
+    window.addEventListener('resize', placeHead);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', placePanel);
+      window.visualViewport.addEventListener('scroll', placePanel);
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && opened && !document.querySelector('.viewer, .overlay')) { minimize(); head.focus(); }
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) pollList(1500);
+    });
+    // Còn ảnh chưa gửi trong khung chat mà tải lại / đóng trang thì hỏi trước.
+    window.addEventListener('beforeunload', function (e) {
+      if (host && host.isDirty && host.isDirty()) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+
+  /** Kéo bong bóng tới chỗ khác; thả ra thì tự dính vào mép gần hơn. */
+  function startDrag(pt, touch) {
+    if (opened) return;
+    dragged = false;
+    var x0 = pt.clientX, y0 = pt.clientY;
+    var left0 = parseFloat(head.style.left) || 0, top0 = parseFloat(head.style.top) || 0;
+    var moving = false;
+    function move(e) {
+      var q = touch ? e.touches[0] : e;
+      var dx = q.clientX - x0, dy = q.clientY - y0;
+      if (!moving && Math.abs(dx) < 7 && Math.abs(dy) < 7) return;
+      if (!moving) { moving = true; head.classList.add('dragging'); hideTeaser(); }
+      if (e.cancelable) e.preventDefault();
+      var b = bounds();
+      head.style.left = Math.max(sideLeft() + 4, Math.min(document.documentElement.clientWidth - HEAD_SIZE - 4, left0 + dx)) + 'px';
+      head.style.top = Math.max(b.top, Math.min(b.bottom, top0 + dy)) + 'px';
+    }
+    function up() {
+      document.removeEventListener(touch ? 'touchmove' : 'mousemove', move, touch ? { passive: false } : false);
+      document.removeEventListener(touch ? 'touchend' : 'mouseup', up);
+      if (touch) document.removeEventListener('touchcancel', up);
+      if (!moving) return;
+      dragged = true;
+      setTimeout(function () { dragged = false; }, 60);
+      var b = bounds();
+      var mid = (parseFloat(head.style.left) || 0) + HEAD_SIZE / 2;
+      pos.side = mid < (sideLeft() + document.documentElement.clientWidth) / 2 ? 'l' : 'r';
+      pos.y = Math.max(0, Math.min(1, ((parseFloat(head.style.top) || 0) - b.top) / Math.max(1, b.bottom - b.top)));
+      T.store.set(POS_KEY, JSON.stringify(pos));
+      placeHead();
+    }
+    document.addEventListener(touch ? 'touchmove' : 'mousemove', move, touch ? { passive: false } : false);
+    document.addEventListener(touch ? 'touchend' : 'mouseup', up);
+    if (touch) document.addEventListener('touchcancel', up);
+  }
+
+  function panelHost() {
+    var me = { panel: true, root: panel, onShow: function () {} };
+    me.alive = function () { return host === me; };
+    me.visible = function () { return opened && host === me; };
+    me.open = function (c, st) { show(c || '', st || ''); };
+    me.guard = function (isDirty, msg, onLeave) { me.isDirty = isDirty; me.msg = msg; me.onLeave = onLeave; };
+    me.buttons = function () {
+      return h('span', { class: 'chat-head-btns' },
+        h('button', { type: 'button', class: 'chat-x', 'aria-label': 'Mở cả trang', title: 'Mở cả trang', onclick: expand }, T.icon('expand')),
+        h('button', { type: 'button', class: 'chat-x', 'aria-label': 'Thu nhỏ', title: 'Thu nhỏ', onclick: minimize }, T.icon('down')));
+    };
+    return me;
+  }
+
+  /** Bỏ màn đang mở trong khung. Trả false nếu người dùng muốn ở lại (còn ảnh chưa gửi). */
+  function dropHost(force) {
+    if (!host) return true;
+    if (!force && host.isDirty && host.isDirty() && !confirm(host.msg)) return false;
+    var old = host;
+    host = null;
+    target = null;
+    if (old.onLeave) old.onLeave();
+    fill(panel);
+    return true;
+  }
+
+  function show(c, st) {
+    if (!dropHost(false)) return;
+    host = panelHost();
+    target = c ? { c: c, st: st || '' } : null;
+    openPanel();
+    if (c) renderThread(c, st, host); else renderList(host);
+  }
+
+  function openPanel() {
+    opened = true;
+    hideTeaser();
+    panel.hidden = false;
+    head.setAttribute('aria-label', 'Thu nhỏ khung chat');
+    document.body.classList.add('chat-open');
+    placeHead();
+    setUnread(unreadList);
+  }
+
+  function minimize() {
+    if (!opened) return;
+    opened = false;
+    panel.hidden = true;
+    head.setAttribute('aria-label', 'Mở khung chat');
+    document.body.classList.remove('chat-open');
+    placeHead();
+    pollList(1500);
+  }
+
+  function expand() {
+    var t = target;
+    var before = location.hash;
+    if (host && host.isDirty && host.isDirty() && !confirm(host.msg)) return;
+    dropHost(true);
+    minimize();
+    var hash = '#/hoi-thay' + (t ? '/' + encodeURIComponent(t.c) + (t.st ? '/' + encodeURIComponent(t.st) : '') : '');
+    if (before !== hash) location.hash = hash;
+  }
+
+  function openFromHead() {
+    var one = unreadList.length === 1 ? unreadList[0] : null;
+    var dirty = host && host.isDirty && host.isDirty();
+    if (one && !dirty) return openThread(one);
+    if (host && target) { openPanel(); host.onShow(); return; }
+    show('', '');
+  }
+  function openThread(t) {
+    var me = T.getMe();
+    var st = me && me.role !== 'student' ? t.student : '';
+    if (host && target && target.c === t.courseId && target.st === st) { openPanel(); host.onShow(); return; }
+    show(t.courseId, st);
+  }
+
+  function hideTeaser() {
+    clearTimeout(teaseTimer);
+    if (teaser) teaser.hidden = true;
+  }
+
+  function setUnread(list) {
+    // Hội thoại đang mở trước mắt thì coi như đã đọc.
+    unreadList = list.filter(function (t) { return t.unread && !(opened && target && target.c === t.courseId && (!target.st || target.st === t.student)); });
+    badge.hidden = !unreadList.length;
+    badge.textContent = unreadList.length > 9 ? '9+' : String(unreadList.length);
+    if (!unreadList.length) {
+      hideTeaser();
+      var chip = document.querySelector('.qa-home-right .qa-chip-new'); // nhãn "Mới" ở trang chủ học sinh
+      if (chip) chip.parentNode.removeChild(chip);
+      return;
+    }
+    var t = unreadList[0]; // máy chủ xếp tin mới nhất lên đầu
+    var key = 'ttm_chat_tease:' + user;
+    if (opened || !bubbleAllowed() || document.querySelector('.overlay') || (T.store.get(key) || '') >= t.lastAt) return;
+    T.store.set(key, t.lastAt);
+    var me = T.getMe();
+    fill(teaser, h('b', null, me.role === 'student' ? 'Thầy cô trả lời em' : t.fullName), h('span', null, t.lastText || 'Có tin mới'));
+    teaser.onclick = function () { hideTeaser(); openThread(t); };
+    teaser.hidden = false;
+    var r = head.getBoundingClientRect();
+    teaser.style.top = Math.round(r.top + 4) + 'px';
+    teaser.style.left = pos.side === 'l' ? Math.round(r.right + 10) + 'px' : 'auto';
+    teaser.style.right = pos.side === 'l' ? 'auto' : Math.round(document.documentElement.clientWidth - r.left + 10) + 'px';
+    head.classList.add('nudge');
+    setTimeout(function () { head.classList.remove('nudge'); }, 1200);
+    clearTimeout(teaseTimer);
+    teaseTimer = setTimeout(hideTeaser, 9000);
+  }
+
+  function pollList(ms) {
+    clearTimeout(listTimer);
+    listTimer = null;
+    if (!user || document.hidden) return;
+    listTimer = setTimeout(function () {
+      if (!user || document.hidden) return;
+      if (!bubbleAllowed()) return pollList(LIST_POLL); // đang chơi cả lớp: không hỏi máy chủ
+      var u = user;
+      T.qaList(20000).then(function (list) {
+        if (u !== user) return;
+        if (list) setUnread(list);
+        // Hộp nhắc bài đang che thì lát nữa mới báo tin nhắn
+        pollList(unreadList.length && document.querySelector('.nag-overlay') ? 5000 : LIST_POLL);
+      });
+    }, typeof ms === 'number' ? ms : LIST_POLL);
+  }
+
+  /** Gọi mỗi lần đổi trang / đăng nhập / đăng xuất (từ renderNav của app.js). */
+  function sync() {
+    var me = T.getMe();
+    var u = me && me.role !== 'khach' ? me.username : '';
+    if (u !== user) {
+      if (head) {
+        opened = false;
+        panel.hidden = true;
+        document.body.classList.remove('chat-open');
+        dropHost(true);
+        unreadList = [];
+        badge.hidden = true;
+        hideTeaser();
+      }
+      user = u;
+      clearTimeout(listTimer);
+      if (user) { build(); pollList(1200); }
+    }
+    if (!head) return;
+    var ok = bubbleAllowed();
+    head.hidden = !ok;
+    if (!ok) { hideTeaser(); if (opened) minimize(); }
+    // Mở trang chat đầy đủ thì bỏ màn cũ trong khung (trừ khi còn ảnh chưa gửi).
+    if (section() === 'hoi-thay' && host && !(host.isDirty && host.isDirty())) dropHost(true);
+    placeHead();
+  }
+
+  // Mọi đường dẫn #/hoi-thay… trong web đều mở khung nổi, không rời trang đang xem.
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || !head || !bubbleAllowed()) return;
+    var a = e.target.closest ? e.target.closest('a[href^="#/hoi-thay"]') : null;
+    if (!a) return;
+    e.preventDefault();
+    var p = a.getAttribute('href').split('/').map(decodeURIComponent);
+    var c = p[2] || '', st = p[3] || '';
+    // Bấm lại đúng hội thoại đang thu nhỏ → mở tiếp, giữ chữ đang gõ.
+    if (host && c && target && target.c === c && target.st === st) { openPanel(); host.onShow(); return; }
+    if (!c && !panel.contains(a)) return openFromHead();
+    show(c, st);
+  });
+
   window.TTMHoiThay = {
-    renderList: renderList,
-    renderThread: renderThread
+    renderList: function () { renderList(); },
+    renderThread: function (c, st) { renderThread(c, st); },
+    sync: sync
   };
+  sync();
 })();

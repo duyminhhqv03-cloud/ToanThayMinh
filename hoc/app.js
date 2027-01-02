@@ -756,9 +756,10 @@
     token = t;
     me = user;
     coursesCache = null;
-    qaListCache = null;
+    qaListCache = qaListWait = null;
     viewCache = {};
     early = {};
+    nagAt = 0; // vừa đăng nhập → nhắc bài lại
     store.set('ttm_token', t);
     if (!t) store.set(DEMO_BACK_KEY, null); // hết phiên / đăng xuất: không giữ lại phiên admin cũ
     saveMe();
@@ -1323,6 +1324,7 @@
     if (leaveGuard && leaveGuard.onLeave) leaveGuard.onLeave();
     leaveGuard = null;
     routeSeq++;
+    if (nagClose) nagClose();
     refreshing(false);
     feeSync.detach();
     renderNav();
@@ -1357,6 +1359,7 @@
     if (me.role === 'khach') { refreshMe(); return renderGuest(); }
     if (parts[0] && ['khoa', 'bai', 'luyen', 'soan-de', 'soan-the', 'giao-bai', 'tai-khoan', 'hoc-phi', 'dau', 'dau-host', 'dau-demo', 'lop-truc-tiep', 'hoi-thay'].indexOf(parts[0]) >= 0) refreshMe();
     window.scrollTo(0, 0);
+    if (parts[0]) nagFetch(); // trang chủ tự nhắc khi tải xong dữ liệu
     switch (parts[0]) {
       case 'khoa': if (parts[1]) return renderCourse(parts[1]); break;
       case 'bai': if (parts[1]) return renderAssignment(parts[1]); break;
@@ -1451,6 +1454,10 @@
 
   function renderNav() {
     drawDemoBar();
+    drawNav();
+    if (window.TTMHoiThay) window.TTMHoiThay.sync(); // bong bóng chat theo tài khoản và trang đang mở
+  }
+  function drawNav() {
     if (!me) {
       setShell(false);
       var guestClose = function (e) { var d = e.target.closest('details'); if (d) d.open = false; };
@@ -1590,7 +1597,12 @@
     video: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
     card: '<rect x="3" y="5" width="14" height="15" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/>',
     volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
-    chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>'
+    chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
+    send: '<path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z"/>',
+    camera: '<path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 18 5.5-5 3.5 3 3-2.5 4.5 4"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>'
   };
   function icon(name, cls) {
     var sp = h('span', { class: 'ic' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true' });
@@ -1928,7 +1940,13 @@
     var body = h('div', null, loading());
     fill(app, head, feeBox, body);
 
-    showCached('home', function () { return loadFresh(fetchHome); }, function (d) {
+    var getHome = function () {
+      return loadFresh(fetchHome).then(function (d) {
+        setTimeout(function () { nagCheck(d); }, 0); // trang chủ vẽ xong rồi mới nhắc bài
+        return d;
+      });
+    };
+    showCached('home', getHome, function (d) {
       if (d.user) updateMe(d.user);
       coursesCache = d.courses;
       fill(feeBox);
@@ -1946,16 +1964,128 @@
   function itemPlace(i) { return (i.branch ? i.branch + ' · ' : '') + i.courseName + ' ' + String(i.courseGrade || '').replace(/^Lớp\s*/i, ''); }
 
   var qaListCache = null; // { at, user, threads } – nhớ 60 giây khi mở trang chủ
-  function fetchQaListCached() {
+  var qaListWait = null;  // { user, p } – lần hỏi đang chạy, trang chủ và bong bóng chat dùng chung
+  function fetchQaListCached(maxAge) {
     var u = me && me.username;
     if (!u) return Promise.resolve(null);
-    if (qaListCache && qaListCache.user === u && Date.now() - qaListCache.at < 60000) {
+    if (qaListCache && qaListCache.user === u && Date.now() - qaListCache.at < (maxAge || 60000)) {
       return Promise.resolve(qaListCache.threads);
     }
-    return api('qaList').then(function (r) {
+    if (qaListWait && qaListWait.user === u) return qaListWait.p;
+    var w = qaListWait = { user: u };
+    w.p = api('qaList').then(function (r) {
+      if (qaListWait !== w) return fetchQaListCached(maxAge); // vừa nhắn / đọc tin trong lúc hỏi → hỏi lại
+      qaListWait = null;
       qaListCache = { at: Date.now(), user: u, threads: r.threads || [] };
       return qaListCache.threads;
-    }, function () { return null; });
+    }, function () { if (qaListWait === w) qaListWait = null; return null; });
+    return w.p;
+  }
+
+  /* ═════════ Nhắc bài chưa hoàn thành: hộp gần kín màn hình khi học sinh mở web / đăng nhập ═════════ */
+
+  var NAG_AGAIN = 4 * 3600 * 1000; // web để mở lâu (iPad): quay lại sau 4 giờ thì nhắc lại
+  var nagAt = fromInnerPage() ? Date.now() : 0; // 0 = chưa nhắc trong lần mở web này
+  var nagLoading = false;
+  var nagClose = null;
+
+  /** Vừa từ Máy tính, Bảng hình học, Mê cung quay lại (không phải tải lại trang) → không tính là lần mở web mới. */
+  function fromInnerPage() {
+    var nav = window.performance && performance.navigation;
+    if (nav && nav.type === 1) return false;
+    return document.referrer.indexOf(location.origin + '/') === 0 && /\/(may-tinh|bang-hinh-hoc|me-cung)\//.test(document.referrer);
+  }
+
+  /** Bài em còn phải nộp: làm lại → quá hạn (cũ nhất trước) → chưa tới hạn (gần nhất trước). */
+  function unfinished(d) {
+    var now = Date.now();
+    var at = function (i) { return i.dueAt ? new Date(i.dueAt).getTime() : Infinity; };
+    var rank = function (i) { return i.my.status === 'reopened' ? 0 : at(i) < now ? 1 : 2; };
+    return (d.items || []).filter(function (i) {
+      if (!i.my) return false;
+      if (i.my.status === 'reopened') return true;
+      if (i.my.status !== 'todo') return false;
+      // Bài kiểm tra có giờ chưa mở đề hoặc đã đóng đề thì em không làm được → không nhắc.
+      return !(i.exam && ((i.exam.openAt && new Date(i.exam.openAt).getTime() > now) || at(i) < now));
+    }).sort(function (a, b) {
+      var k = rank(a) - rank(b);
+      if (k) return k;
+      var x = at(a), y = at(b);
+      return x === y ? 0 : x < y ? -1 : 1;
+    });
+  }
+
+  function nagDue() {
+    if (nagAt || !token || !me || me.role !== 'student') return false;
+    // Đang mở thẳng vào bài làm, phòng đấu, lớp trực tiếp thì để em làm; sang trang khác mới nhắc.
+    if (/^(bai|luyen|dau|dau-host|dau-demo|lop-truc-tiep)$/.test(location.hash.replace(/^#\/?/, '').split('/')[0])) return false;
+    return !document.querySelector('.overlay, .viewer') && !(leaveGuard && leaveGuard.isDirty && leaveGuard.isDirty());
+  }
+
+  /** Có dữ liệu trang chủ MỚI từ máy chủ (không dùng bản lưu trên máy, tránh nhắc bài đã nộp). */
+  function nagCheck(d) {
+    if (!nagDue()) return;
+    nagAt = Date.now();
+    var list = unfinished(d);
+    if (list.length) showNag(list);
+  }
+
+  /** Trang khác trang chủ: tự hỏi máy chủ một lần để biết còn bài nào. */
+  function nagFetch() {
+    if (nagLoading || !nagDue()) return;
+    nagLoading = true;
+    var t = token;
+    loadFresh(fetchHome).then(function (d) { nagLoading = false; if (t === token) nagCheck(d); }, function () { nagLoading = false; });
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || !nagAt || Date.now() - nagAt < NAG_AGAIN) return;
+    nagAt = 0;
+    nagFetch();
+  });
+
+  function showNag(list) {
+    var now = Date.now();
+    var groups = [['Thầy cô cho làm lại', 'amber', []], ['Quá hạn, chưa nộp', 'rose', []], ['Chưa tới hạn', 'blue', []]];
+    list.forEach(function (i) {
+      groups[i.my.status === 'reopened' ? 0 : i.dueAt && new Date(i.dueAt).getTime() < now ? 1 : 2][2].push(i);
+    });
+    groups = groups.filter(function (g) { return g[2].length; });
+    var name = String(me.fullName || '').trim().split(/\s+/).pop();
+    var overlay = h('div', { class: 'overlay nag-overlay' });
+    var close = function () {
+      if (!nagClose) return;
+      nagClose = null;
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+    };
+    var onKey = function (e) { if (e.key === 'Escape') close(); };
+    var openItem = function (i) { close(); go('#/bai/' + i.id); };
+    var start = h('button', { type: 'button', class: 'btn nag-start', onclick: function () { openItem(list[0]); } }, 'Làm bài ngay');
+    overlay.appendChild(h('div', { class: 'nag', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'nag-title' },
+      h('div', { class: 'nag-head' },
+        h('div', { class: 'nag-count', 'aria-hidden': 'true' }, String(list.length)),
+        h('div', null,
+          h('h2', { id: 'nag-title' }, name + ' ơi, em còn ' + list.length + ' bài tập chưa hoàn thành'),
+          h('p', null, 'Em làm và nộp cho thầy cô nhé. Bài cũ quá hạn vẫn nộp được.'))),
+      h('div', { class: 'nag-body' }, groups.map(function (g) {
+        return h('section', null,
+          h('h3', { class: 'nag-group g-' + g[1] }, g[0] + ' (' + g[2].length + ')'),
+          g[2].map(function (i) {
+            return h('button', { type: 'button', class: 'nag-item', onclick: function () { openItem(i); } },
+              icon('file', 'tile t-' + g[1]),
+              h('span', { class: 'row-text' }, h('b', null, i.title), h('span', null, itemPlace(i))),
+              dueBadge(i.dueAt, false),
+              icon('right', 'chev'));
+          }));
+      })),
+      h('div', { class: 'nag-foot' },
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: close }, 'Để sau'),
+        start)));
+    nagClose = close;
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(overlay);
+    start.focus();
   }
 
   function studentHome(d) {
@@ -5355,6 +5485,7 @@
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);
       ['copy', 'cut', 'paste', 'contextmenu', 'dragstart'].forEach(function (t) { document.removeEventListener(t, block); });
+      if (!document.querySelector('.exam-lock')) document.body.classList.remove('exam-on');
     }
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('blur', onBlur);
@@ -5362,6 +5493,7 @@
     ['copy', 'cut', 'paste', 'contextmenu', 'dragstart'].forEach(function (t) { document.addEventListener(t, block); });
     var watch = setInterval(function () { if (!alive()) { clearInterval(watch); cleanup(); } }, 2000);
     form.classList.add('exam-lock');
+    document.body.classList.add('exam-on'); // ẩn bong bóng chat khi đang kiểm tra
     var de = document.documentElement;
     var canFs = !!(de.requestFullscreen || de.webkitRequestFullscreen);
     if (!canFs) return null;
@@ -9150,7 +9282,8 @@
     fmtDate: fmtDate,
     isDemo: isDemo,
     MAX_BYTES: MAX_BYTES,
-    forgetQaList: function () { qaListCache = null; },
+    forgetQaList: function () { qaListCache = qaListWait = null; },
+    qaList: fetchQaListCached,
     getMe: function () { return me; },
     getSeq: function () { return routeSeq; },
     isCurrent: function (seq) { return seq === routeSeq; }
