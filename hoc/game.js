@@ -1551,6 +1551,11 @@
             T.errorBox('Phòng ' + fmtPin(pin) + ' không tồn tại hoặc đã kết thúc.', function () { T.go('#/tro-choi'); }));
           return;
         }
+        // Mê cung bầy cáo chơi ở trang riêng hoc/me-cung/ (cùng phòng Firebase)
+        if ((stateSnap.val() || {}).mode === 'mecung') {
+          location.replace('me-cung/?phong=' + pin);
+          return;
+        }
 
         if (!(window.TTMDemo && window.TTMDemo.isDemo())) {
           T.store.set('ttm_last_pin', pin);
@@ -2739,6 +2744,20 @@
     window.TTM.store.set(hostStoreKey(quizId), JSON.stringify(data));
   }
 
+  var MAZE_MAX = 12; // số rương tối đa trong Mê cung bầy cáo
+
+  /** Câu dùng được cho Mê cung bầy cáo: trắc nghiệm, trả lời ngắn, không có hình. */
+  function mazeQuestions(questions) {
+    return (questions || []).filter(function (x) {
+      return x && !x.image && ((x.type === 'mc' && (x.options || []).length > 1) || (x.type === 'short' && (x.answers || []).length));
+    }).map(function (x) {
+      var item = { type: x.type, text: x.text, explain: x.explain || '' };
+      if (x.type === 'mc') { item.options = x.options; item.correct = Number(x.correct); }
+      else item.answers = x.answers;
+      return item;
+    });
+  }
+
   function renderHost(quizId, presetMode) {
     var T = window.TTM;
     var h = T.h;
@@ -2866,6 +2885,14 @@
       if (fillCount) parts.push(fillCount + ' câu điền khuyết');
 
       var allModeCards = window.TTMModes ? window.TTMModes.GAMES : [];
+      var mazeDeck = mazeQuestions(baseQuestions);
+      if (!(window.TTMDemo && window.TTMDemo.isDemo())) {
+        allModeCards = allModeCards.concat([{
+          id: 'mecung', icon: '🦊', name: 'Mê cung bầy cáo',
+          desc: 'Mỗi em một chú cáo cùng chạy trong mê cung, giải câu hỏi để mở rương. Bí thì có gợi ý.'
+        }]);
+        suggestions.mecung = { ok: mazeDeck.length >= 3, recommended: false, note: mazeDeck.length >= 3 ? '' : 'Cần ít nhất 3 câu trắc nghiệm hoặc trả lời ngắn không có hình.' };
+      }
 
       var plan = null;
       var rawPlan = T.store.get('ttm_game_plan');
@@ -2985,6 +3012,7 @@
 
       function drawMode() {
         var isReview = gameMode === 'review';
+        var isMaze = gameMode === 'mecung';
         T.fill(modeBar, allModeCards.map(function (m) {
           var sug = m.id === 'review'
             ? { ok: true, recommended: false, note: '' }
@@ -3024,19 +3052,66 @@
             onclick: function () { limitMin = min; drawMode(); }
           }, min + ' phút');
         }));
-        var curGameInfo = isReview ? null : (window.TTMModes ? window.TTMModes.getGame(gameMode) : null);
+        var curGameInfo = isReview || isMaze ? null : (window.TTMModes ? window.TTMModes.getGame(gameMode) : null);
         modeHint.textContent = isReview
           ? 'Học sinh tự làm theo tốc độ riêng, mỗi em một thứ tự câu. Thầy cô theo dõi từng em và xếp hạng cuối lượt. Chỉ dùng câu trắc nghiệm.'
           : (curGameInfo ? curGameInfo.desc : 'Thầy cô điều khiển, cả lớp trả lời cùng một câu rồi xem đáp án. Có thể chia 3 nhóm ở sảnh chờ.');
-        var useRoundsNow = hasRounds && !isReview;
+        if (isMaze) {
+          modeHint.textContent = 'Mỗi câu là một rương, mỗi em đi theo tốc độ riêng. Dùng '
+            + (mazeDeck.length > MAZE_MAX ? 'ngẫu nhiên ' + MAZE_MAX + ' trong ' : '') + mazeDeck.length + ' câu trắc nghiệm và trả lời ngắn không có hình. Chọn cảnh và thời gian ở sảnh chờ.';
+        }
+        var useRoundsNow = hasRounds && !isReview && !isMaze;
         var useSubsetNow = !useRoundsNow && plan && gameMode === plan.gameType && gameMode !== 'review' && Number(plan.useCount) > 0 && Number(plan.useCount) < baseQuestions.length;
         roundsField.style.display = useRoundsNow ? '' : 'none';
-        durField.style.display = (isReview || useRoundsNow) ? 'none' : '';
+        durField.style.display = (isReview || isMaze || useRoundsNow) ? 'none' : '';
         shuffleLabelSpan.textContent = useRoundsNow ? 'Trộn câu trong từng round' : 'Trộn thứ tự câu hỏi';
-        shuffleField.style.display = (isReview || useSubsetNow) ? 'none' : '';
-        dragFillField.style.display = (!isReview && fillCount > 0) ? '' : 'none';
+        shuffleField.style.display = (isReview || isMaze || useSubsetNow) ? 'none' : '';
+        dragFillField.style.display = (!isReview && !isMaze && fillCount > 0) ? '' : 'none';
         limitField.style.display = isReview ? '' : 'none';
         drawPlanBanner();
+      }
+
+      /** Mê cung bầy cáo: tạo phòng ở đây rồi chuyển sang trang riêng me-cung/ để chiếu. */
+      function openMazeRoom() {
+        var deck = shuffleArray(mazeDeck).slice(0, MAZE_MAX);
+        T.busy(openBtn, true, 'Đang tạo mã phòng…');
+        createUniquePin(fb.db, 0).then(function (pin) {
+          if (!tracker.alive()) return;
+          var me = T.getMe() || { username: 'gv', fullName: 'Giáo viên' };
+          return fb.db.ref('rooms/' + pin).set({
+            host: fb.uid,
+            hostName: String(me.fullName || me.username || 'Giáo viên').slice(0, 100),
+            quizId: q.id,
+            quizTitle: String(q.title || '').slice(0, 300),
+            courseId: c.id,
+            courseName: String(c.name + (c.grade ? ' · ' + c.grade : '')).slice(0, 200),
+            createdAt: SERVER_TS,
+            state: {
+              phase: 'lobby',
+              index: -1,
+              total: deck.length,
+              startedAt: 0,
+              mode: 'mecung',
+              limitSec: 600,
+              chuDe: 1,
+              hat: 1 + Math.floor(Math.random() * 999998),
+              deck: deck
+            }
+          }).then(function () {
+            if (!tracker.alive()) return;
+            saveHostState(quizId, { pin: pin, quizId: q.id, mode: 'mecung', savedMatch: false });
+            T.store.set('ttm_mecung_host', JSON.stringify({ pin: pin, quizId: q.id, daLuu: false, at: Date.now() }));
+            goMaze(pin);
+          });
+        }).catch(function (err) {
+          T.busy(openBtn, false);
+          T.toast(err.message || 'Không tạo được phòng.', 'error');
+        });
+      }
+
+      function goMaze(pin) {
+        roomActive = false;
+        location.href = 'me-cung/?phong=' + pin + '&vai=thay';
       }
 
       function openReviewRoom() {
@@ -3111,6 +3186,7 @@
         if (sugNow && !sugNow.ok) {
           return T.toast(sugNow.note || 'Cần ít nhất 3 câu để mở kiểu chơi này.', 'error');
         }
+        if (gameMode === 'mecung') return openMazeRoom();
         var selectedType = (gameMode === 'match' || !gameMode) ? 'classic' : gameMode;
         var tCount = window.TTMModes ? window.TTMModes.teamCount(selectedType) : 3;
         var isAutoTeam = (selectedType === 'race' || selectedType === 'tug' || selectedType === 'relay');
@@ -3202,8 +3278,10 @@
         }[exSt.phase || 'lobby'] || 'Đang mở';
         var resumeReview = exSt.mode === 'review';
         if (resumeReview && exSt.phase === 'question') phaseLabel = 'Học sinh đang ôn từ vựng';
+        if (exSt.mode === 'mecung' && exSt.phase === 'question') phaseLabel = 'Bầy cáo đang chạy trong mê cung';
 
         var resumeBtn = h('button', { class: 'btn', onclick: function () {
+          if (exSt.mode === 'mecung') return goMaze(existing.pin);
           if (resumeReview) {
             return startReviewHost(d, fb, { pin: existing.pin, quizId: q.id, mode: 'review', savedMatch: !!exSaved.savedMatch });
           }

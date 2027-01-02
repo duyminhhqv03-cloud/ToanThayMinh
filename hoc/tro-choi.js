@@ -409,13 +409,13 @@
       list.appendChild(card);
     });
 
-    // Mê cung giải mã: trang riêng hoc/me-cung/ (một file HTML, tự chơi, bảng xếp hạng trên máy)
+    // Mê cung giải mã: trang riêng hoc/me-cung/ (chơi một mình hoặc cả lớp qua mã phòng)
     list.insertBefore(h('article', { class: 'tc-card' },
       h('div', { class: 'tc-card-top' },
         h('div', { class: 'tc-card-icon' }, '🦊'),
         h('div', { class: 'tc-card-heading' },
           h('h2', null, 'Mê cung giải mã'),
-          h('p', { class: 'tc-card-desc' }, 'Dẫn cáo con qua 3 màn mê cung, giải toán Tổng – Tỉ để lấy mật mã mở cổng. Trả lời sai thì sói đuổi!')
+          h('p', { class: 'tc-card-desc' }, 'Dẫn cáo con qua 3 màn mê cung, giải toán Tổng – Tỉ để lấy mật mã mở cổng. Bí thì có gợi ý, và cả lớp có thể cùng chạy trong một mê cung!')
         )
       ),
       h('div', { class: 'tc-card-sections' },
