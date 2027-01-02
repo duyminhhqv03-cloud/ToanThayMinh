@@ -450,6 +450,10 @@
 
   /** Ô mật khẩu có nút Hiện/Ẩn (học sinh nhỏ hay gõ nhầm mà không thấy). */
   function pwBox(input) {
+    // Khi bấm Hiện, bàn phím điện thoại không được tự viết hoa hay tự sửa chữ.
+    input.setAttribute('autocapitalize', 'none');
+    input.setAttribute('autocorrect', 'off');
+    input.setAttribute('spellcheck', 'false');
     var btn = h('button', { type: 'button', class: 'pw-toggle', 'aria-label': 'Hiện mật khẩu' }, 'Hiện');
     btn.addEventListener('click', function (e) {
       e.preventDefault();
@@ -1482,7 +1486,7 @@
         me.role === 'student' ? h('button', { onclick: function (e) { closeMenu(e); go('#/nhan-vat'); } }, 'Nhân vật của em') : null,
         h('button', { class: 'menu-mobile', onclick: function (e) { closeMenu(e); go('#/kho-de'); } }, 'Kho đề'),
         me.role === 'admin' ? h('button', { onclick: function (e) { closeMenu(e); startDemo(); } }, 'Xem thử như học sinh') : null,
-        isDemo() ? null : h('button', { onclick: function (e) { closeMenu(e); changePassword(); } }, 'Đổi mật khẩu'),
+        laGiaoVien ? h('button', { onclick: function (e) { closeMenu(e); changePassword(); } }, 'Đổi mật khẩu') : null,
         h('button', { onclick: logout }, isDemo() ? 'Về tài khoản admin' : 'Đăng xuất')
       ];
     };
@@ -1562,6 +1566,7 @@
     gift: '<path d="M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9C9 9 7 4 9.5 4S12 9 12 9s.5-5 2.5-5S15 9 12 9"/>',
     cog: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>',
     money: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.5 3.3-5.5 6.5-5.5s5.9 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>',
     check: '<path d="M4 12.5 9 17.5 20 6.5"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -1651,15 +1656,18 @@
     modal('Đổi mật khẩu', h('div', { class: 'form' },
       field('Mật khẩu hiện tại', pwBox(oldI)),
       field('Mật khẩu mới (ít nhất 6 ký tự)', pwBox(newI)),
-      field('Nhập lại mật khẩu mới', pwBox(newI2))), function (close) {
+      field('Nhập lại mật khẩu mới', pwBox(newI2)),
+      h('p', { class: 'small muted' }, 'Đổi xong, các máy khác đang dùng tài khoản này phải đăng nhập lại. Quên mật khẩu hiện tại thì nhờ quản trị đặt lại.')), function (close) {
       var ok = h('button', { class: 'btn' }, 'Lưu mật khẩu');
       ok.addEventListener('click', function () {
+        if (!oldI.value) return toast('Nhập mật khẩu hiện tại trước nhé.', 'error');
         if (newI.value.length < 6) return toast('Mật khẩu mới cần ít nhất 6 ký tự.', 'error');
         if (newI.value !== newI2.value) return toast('Hai lần nhập mật khẩu mới không khớp.', 'error');
+        if (newI.value === oldI.value) return toast('Mật khẩu mới phải khác mật khẩu hiện tại.', 'error');
         busy(ok, true);
         api('changePassword', { oldPassword: oldI.value, newPassword: newI.value }).then(function () {
           close();
-          toast('Đã đổi mật khẩu.', 'success');
+          toast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.', 'success');
         }, function (e) { busy(ok, false); toast(e.message, 'error'); });
       });
       return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Hủy'), ok];
@@ -1771,7 +1779,9 @@
         hubCard('palette', 'blue', 'Trò chơi', 'Tự chơi để luyện mắt, luyện tay.', '#/tro-choi'),
         hubCard('file', 'green', 'Kho đề thi', 'Đề thi quốc tế, tuyển sinh, kiểm tra và ôn tập.', '#/kho-de'),
         hubCard('calc', 'rose', 'Máy tính', 'Máy tính khoa học Máy 880 và Máy 580.', '../may-tinh/'),
-        laGiaoVien ? hubCard('board', 'violet', 'Bảng hình học', 'Bảng vẽ hình, viết bảng khi dạy.', '../bang-hinh-hoc/') : null));
+        laGiaoVien ? hubCard('board', 'violet', 'Bảng hình học', 'Bảng vẽ hình, viết bảng khi dạy.', '../bang-hinh-hoc/') : null,
+        laGiaoVien ? hubCard('lock', 'violet', 'Đổi mật khẩu', 'Đặt mật khẩu mới cho tài khoản của bạn.', null,
+          h('div', { class: 'hub-sub' }, h('button', { class: 'btn btn-sm btn-ghost', onclick: changePassword }, 'Đổi mật khẩu'))) : null));
     hubCourseLinks(duelBox, '#/thach-dau/', false);
   }
 
@@ -2514,7 +2524,8 @@
     modal('Học sinh ' + c.name + ' · ' + c.grade + ' (' + list.length + ')',
       list.length ? h('ol', { class: 'student-list' }, list.map(function (s) {
         return h('li', null, h('b', null, s.fullName), ' ', h('span', { class: 'muted small' }, s.username), ' ',
-          h('a', { class: 'small', href: '#/tien-do/' + encodeURIComponent(c.id) + '/' + encodeURIComponent(s.username), onclick: function () { closeList(); } }, 'Xem tiến độ'));
+          h('a', { class: 'small', href: '#/tien-do/' + encodeURIComponent(c.id) + '/' + encodeURIComponent(s.username), onclick: function () { closeList(); } }, 'Xem tiến độ'),
+          h('button', { type: 'button', class: 'link-btn small', onclick: function () { closeList(); studentPwDialog(c, s); } }, 'Đổi mật khẩu'));
       })) : h('p', { class: 'muted' }, 'Lớp chưa có học sinh nào.'),
       function (close) {
         closeList = close;
@@ -2525,6 +2536,26 @@
           h('button', { class: 'btn', onclick: close }, 'Đóng')
         ];
       }, { noFocus: true });
+  }
+
+  /** Giáo viên của lớp đổi mật khẩu cho học sinh (học sinh không tự đổi được). Để trống ô = máy tự tạo. */
+  function studentPwDialog(c, s) {
+    var inp = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' });
+    modal('Đổi mật khẩu cho ' + s.fullName, h('div', { class: 'form' },
+      field('Mật khẩu mới (ít nhất 6 ký tự)', inp, 'Để trống thì máy tự tạo mật khẩu.'),
+      h('p', { class: 'small muted' }, 'Mật khẩu cũ của ' + s.username + ' hết dùng được, các máy em đang mở phải đăng nhập lại.')), function (close) {
+      var ok = h('button', { class: 'btn' }, 'Đổi mật khẩu');
+      ok.addEventListener('click', function () {
+        var pw = inp.value.trim();
+        if (pw && pw.length < 6) return toast('Mật khẩu mới cần ít nhất 6 ký tự.', 'error');
+        busy(ok, true);
+        api('setStudentPassword', { courseId: c.id, username: s.username, newPassword: pw }).then(function (d) {
+          close();
+          showPassword(d.username, d.password, 'student');
+        }, function (e) { busy(ok, false); toast(e.oldServer ? 'Máy chủ chưa cập nhật bản mới nên chưa đổi được. Cần dán Code.gs mới và triển khai lại.' : e.message, 'error'); });
+      });
+      return [h('button', { class: 'btn btn-ghost', onclick: close }, 'Hủy'), ok];
+    });
   }
 
   /* ═════════ Tiến độ một học sinh (thầy cô của lớp) ═════════ */
