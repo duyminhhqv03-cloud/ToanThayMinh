@@ -756,6 +756,7 @@
     token = t;
     me = user;
     coursesCache = null;
+    qaListCache = null;
     viewCache = {};
     early = {};
     store.set('ttm_token', t);
@@ -847,6 +848,7 @@
   // Các thao tác chỉ đọc; thao tác khác (nộp, chấm, sửa…) xong thì quên dữ liệu trang bài tập/luyện tập đã nhớ.
   var READ_ACTIONS = { studentProgress: 1, me: 1, courses: 1, course: 1, todo: 1, home: 1, docs: 1, file: 1, qimage: 1, assignment: 1, assignmentFile: 1,
     submissionFile: 1, getDraft: 1, saveDraft: 1, draftFile: 1, quiz: 1, attempt: 1, aiStyle: 1, starBoard: 1, starDetail: 1, dailyBackup: 1, myAvatar: 1, duelInfo: 1, duelDetail: 1, examLeave: 1,
+    qaList: 1, qaThread: 1, qaFile: 1,
     catalog: 1, freeDocs: 1, freeFile: 1, khoDe: 1, khoDeFile: 1, feeBoard: 1, users: 1 };
   // Chỉ quên trang của đúng bài vừa đổi; các bài khác giữ lại để mở là hiện ngay (showCached luôn hỏi lại máy chủ ở phía sau).
   // Chấm điểm và ẩn/mở bài tự sửa dữ liệu đang nhớ (sendLater) nên không cần quên.
@@ -1326,7 +1328,7 @@
     renderNav();
     var parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     // Các file trò chơi, đấu, sao… nạp sau (index.html); trang cần chúng thì chờ nạp xong rồi vẽ.
-    if (window.TTM_CHO_NAP && /^(tro-choi|dau|dau-host|dau-demo|lop-truc-tiep|sao|nhan-vat|thach-dau|khoa)$/.test(parts[0])) {
+    if (window.TTM_CHO_NAP && /^(tro-choi|dau|dau-host|dau-demo|lop-truc-tiep|hoi-thay|sao|nhan-vat|thach-dau|khoa)$/.test(parts[0])) {
       waitMods = true;
       return fill(app, loading());
     }
@@ -1353,7 +1355,7 @@
     if (!token) return renderLogin();
     if (!me) return boot();
     if (me.role === 'khach') { refreshMe(); return renderGuest(); }
-    if (parts[0] && ['khoa', 'bai', 'luyen', 'soan-de', 'soan-the', 'giao-bai', 'tai-khoan', 'hoc-phi', 'dau', 'dau-host', 'dau-demo', 'lop-truc-tiep'].indexOf(parts[0]) >= 0) refreshMe();
+    if (parts[0] && ['khoa', 'bai', 'luyen', 'soan-de', 'soan-the', 'giao-bai', 'tai-khoan', 'hoc-phi', 'dau', 'dau-host', 'dau-demo', 'lop-truc-tiep', 'hoi-thay'].indexOf(parts[0]) >= 0) refreshMe();
     window.scrollTo(0, 0);
     switch (parts[0]) {
       case 'khoa': if (parts[1]) return renderCourse(parts[1]); break;
@@ -1388,6 +1390,10 @@
       case 'lop-truc-tiep':
         if (!window.TTMLive || !parts[1]) break;
         return liveRoute(parts[1]);
+      case 'hoi-thay':
+        if (!window.TTMHoiThay) break;
+        if (!parts[1]) return window.TTMHoiThay.renderList();
+        return window.TTMHoiThay.renderThread(parts[1], parts[2] || '');
       case 'dau':
         if (!window.TTMGame) return;
         if (parts[1]) return window.TTMGame.renderPlay(parts[1]);
@@ -1507,6 +1513,7 @@
       h('nav', { class: 'side-links' },
         sideLink('home', '#/', 'home', 'Trang chủ'),
         sideLink('lop', '#/lop', 'book', 'Lớp học'),
+        sideLink('hoi-thay', '#/hoi-thay', 'chat', laGiaoVien ? 'Tin nhắn học sinh' : 'Hỏi thầy'),
         sideLink('ung-dung', '#/ung-dung', 'grid', 'Ứng dụng'),
         me.role === 'student' ? sideLink('sao', '#/sao', 'star', 'Sao của em') : null,
         sideLink('kho-de', '#/kho-de', 'file', 'Kho đề'),
@@ -1582,7 +1589,8 @@
     trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3.5 3.5 0 0 0 3.6 4M16 6h3.5a3.5 3.5 0 0 1-3.6 4M12 13v4M8.5 20h7M10 17h4v3h-4z"/>',
     video: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
     card: '<rect x="3" y="5" width="14" height="15" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/>',
-    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>'
+    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
+    chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>'
   };
   function icon(name, cls) {
     var sp = h('span', { class: 'ic' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true' });
@@ -1774,6 +1782,7 @@
     fill(app,
       pageHead('Ứng dụng', 'Học mà chơi: thi đấu, trò chơi và công cụ học tập.'),
       h('div', { class: 'hub-grid' },
+        hubCard('chat', 'blue', laGiaoVien ? 'Tin nhắn học sinh' : 'Hỏi thầy', laGiaoVien ? 'Xem và trả lời câu hỏi riêng của học sinh trong lớp.' : 'Nhắn tin riêng với thầy cô của lớp khi em cần hỏi bài.', '#/hoi-thay'),
         hubCard('game', 'green', 'Đấu cả lớp', laGiaoVien ? 'Mở phòng đấu cho cả lớp cùng chơi trong giờ học.' : 'Nhập mã phòng 6 số trên màn hình của thầy cô.', '#/dau'),
         hubCard('sword', 'amber', 'Đấu cá nhân', laGiaoVien ? 'Các trận thách đấu 1-1 cược sao của từng lớp.' : 'Thách một bạn cùng lớp làm 5 câu, ai thắng được sao.', null, duelBox),
         hubCard('palette', 'blue', 'Trò chơi', 'Tự chơi để luyện mắt, luyện tay.', '#/tro-choi'),
@@ -1787,15 +1796,16 @@
 
   function renderManageHub() {
     var isAdmin = me.role === 'admin';
+    var demoCard = isAdmin ? hubCard('users', 'violet', 'Xem thử như học sinh', 'Mở Khu học tập dưới mắt một học sinh.', null) : null;
+    if (demoCard) { demoCard.style.cursor = 'pointer'; demoCard.addEventListener('click', startDemo); }
     fill(app,
-      pageHead('Quản lý', isAdmin ? 'Bảng sao, học phí và tài khoản.' : 'Bảng sao các lớp bạn dạy.'),
+      pageHead('Quản lý', isAdmin ? 'Tin nhắn học sinh, bảng sao, học phí và tài khoản.' : 'Tin nhắn học sinh và bảng sao các lớp bạn dạy.'),
       h('div', { class: 'hub-grid' },
+        hubCard('chat', 'blue', 'Tin nhắn học sinh', 'Xem và trả lời câu hỏi riêng của học sinh.', '#/hoi-thay'),
         hubCard('star', 'amber', 'Bảng sao', 'Xem sao, thưởng hoặc trừ sao cho học sinh.', '#/sao'),
         isAdmin ? hubCard('money', 'green', 'Học phí', 'Thống kê và đánh dấu học phí theo tháng.', '#/hoc-phi') : null,
         isAdmin ? hubCard('users', 'blue', 'Tài khoản', 'Tạo, sửa tài khoản và ghi danh vào lớp.', '#/tai-khoan') : null,
-        isAdmin ? hubCard('users', 'violet', 'Xem thử như học sinh', 'Mở Khu học tập dưới mắt một học sinh.', null) : null));
-    var demoCard = app.querySelectorAll('.hub-card')[3];
-    if (demoCard) { demoCard.style.cursor = 'pointer'; demoCard.addEventListener('click', startDemo); }
+        demoCard));
   }
 
   /* —— Lớp gộp thẻ: dữ liệu vẫn là hai lớp riêng, giao diện hiện một thẻ, lớp phụ là một tab của lớp chính —— */
@@ -1935,7 +1945,21 @@
 
   function itemPlace(i) { return (i.branch ? i.branch + ' · ' : '') + i.courseName + ' ' + String(i.courseGrade || '').replace(/^Lớp\s*/i, ''); }
 
+  var qaListCache = null; // { at, user, threads } – nhớ 60 giây khi mở trang chủ
+  function fetchQaListCached() {
+    var u = me && me.username;
+    if (!u) return Promise.resolve(null);
+    if (qaListCache && qaListCache.user === u && Date.now() - qaListCache.at < 60000) {
+      return Promise.resolve(qaListCache.threads);
+    }
+    return api('qaList').then(function (r) {
+      qaListCache = { at: Date.now(), user: u, threads: r.threads || [] };
+      return qaListCache.threads;
+    }, function () { return null; });
+  }
+
   function studentHome(d) {
+    var seq = routeSeq;
     var items = d.items || [];
     var todo = items.filter(function (i) { return i.my && (i.my.status === 'todo' || i.my.status === 'reopened'); })
       .sort(function (a, b) { return (a.dueAt || '9') < (b.dueAt || '9') ? -1 : 1; });
@@ -1962,6 +1986,21 @@
       statCard('flame', 'rose', 'Tuần liền', streak, 'nộp đủ, đúng hạn', null),
       statCard('trophy', 'blue', 'Hạng lớp', '#' + st[0].rank, 'trên ' + st[0].n + ' bạn', '#/sao/' + encodeURIComponent(st[0].courseId))) : null;
 
+    var qaSub = h('span', null, 'Nhắn riêng với thầy cô của lớp');
+    var qaRight = h('span', { class: 'qa-home-right' }, icon('right', 'chev'));
+    var qaRow = h('a', { class: 'row-link', href: '#/hoi-thay' },
+      icon('chat', 'tile t-blue'),
+      h('span', { class: 'row-text' }, h('b', null, 'Hỏi thầy'), qaSub),
+      qaRight);
+    fetchQaListCached().then(function (list) {
+      if (!list || seq !== routeSeq) return;
+      var unread = list.filter(function (t) { return t.unread; }).length;
+      if (unread) {
+        qaSub.textContent = 'Thầy cô đã trả lời em';
+        fill(qaRight, h('span', { class: 'chip qa-chip-new' }, 'Mới'), icon('right', 'chev'));
+      }
+    });
+
     var rows = [];
     duels.forEach(function (x) { rows.push(rowLink('sword', 'amber', x.duels + ' lời thách đấu đang chờ em', x.courseName + ' · vào để nhận đấu', null, '#/thach-dau/' + encodeURIComponent(x.courseId))); });
     todo.slice(1, 5).forEach(function (i) { rows.push(rowLink('file', 'blue', i.title, itemPlace(i), dueBadge(i.dueAt, false), '#/bai/' + i.id)); });
@@ -1972,6 +2011,7 @@
         h('div', { class: 'home-main' },
           hero,
           stats,
+          h('div', { class: 'card list-card qa-home-card' }, qaRow),
           rows.length ? h('div', { class: 'card list-card' }, h('h3', null, 'Sắp tới'), rows) : null),
         h('div', { class: 'home-side' },
           h('div', { class: 'card list-card' },
@@ -1981,13 +2021,13 @@
   }
 
   function teacherHome(d) {
+    var seq = routeSeq;
     var items = d.items || [];
     var ungraded = 0;
     items.forEach(function (i) { ungraded += (i.stats && i.stats.ungraded) || 0; });
     var all = mergedCourses(d.courses);
     var mine = all.filter(function (c) { return c.canEdit; });
     var classes = mine.length ? mine : all;
-    var students = h('span');
     var stats = h('div', { class: 'stat-grid' },
       statCard('check', 'rose', 'Bài chờ chấm', ungraded, items.length ? 'ở ' + items.length + ' bài tập' : 'Đã chấm hết', null),
       statCard('book', 'green', 'Lớp đang dạy', classes.length, classes.slice(0, 3).map(courseLabel2).join(', ') + (classes.length > 3 ? '…' : ''), '#/lop'),
@@ -1997,7 +2037,20 @@
       return rowLink('check', 'rose', 'Chấm: ' + i.title, itemPlace(i) + (i.stats ? ' · ' + i.stats.submitted + '/' + i.stats.students + ' đã nộp' : ''),
         h('span', { class: 'chip c-rose' }, i.stats.ungraded + ' bài'), '#/bai/' + i.id);
     });
+    var qaTodoSlot = h('div', { class: 'qa-todo-slot' });
+    var emptyLine = todoRows.length ? null : h('p', { class: 'muted empty-line' }, '🎉 Không có bài nào chờ chấm.');
+    fetchQaListCached().then(function (list) {
+      if (!list || seq !== routeSeq) return;
+      var waiting = list.filter(function (t) { return t.waiting; }).length;
+      if (waiting > 0) {
+        var unread = list.filter(function (t) { return t.unread; }).length;
+        fill(qaTodoSlot, rowLink('chat', 'blue', waiting + ' học sinh đang chờ trả lời', unread ? unread + ' tin mới chưa đọc' : 'Hộp thư Tin nhắn học sinh',
+          h('span', { class: 'chip qa-chip-wait' }, waiting + ' em'), '#/hoi-thay'));
+        if (emptyLine) emptyLine.hidden = true;
+      }
+    });
     var quick = h('div', { class: 'quick' },
+      h('a', { href: '#/hoi-thay' }, icon('chat', 'tile sm t-blue'), 'Tin nhắn học sinh'),
       h('a', { href: '#/dau' }, icon('game', 'tile sm t-green'), 'Mở phòng đấu'),
       h('a', { href: '#/sao' }, icon('star', 'tile sm t-amber'), 'Thưởng sao'),
       h('a', { href: '../bang-hinh-hoc/' }, icon('board', 'tile sm t-violet'), 'Bảng hình học'),
@@ -2008,7 +2061,8 @@
         h('div', { class: 'home-main' },
           h('div', { class: 'card list-card' },
             h('h3', null, 'Việc cần làm'),
-            todoRows.length ? todoRows : h('p', { class: 'muted empty-line' }, '🎉 Không có bài nào chờ chấm.')),
+            qaTodoSlot,
+            todoRows.length ? todoRows : emptyLine),
           h('div', { class: 'card list-card' }, h('h3', null, 'Làm nhanh'), quick)),
         h('div', { class: 'home-side' },
           h('div', { class: 'card list-card' },
@@ -2525,6 +2579,9 @@
       list.length ? h('ol', { class: 'student-list' }, list.map(function (s) {
         return h('li', null, h('b', null, s.fullName), ' ', h('span', { class: 'muted small' }, s.username), ' ',
           h('a', { class: 'small', href: '#/tien-do/' + encodeURIComponent(c.id) + '/' + encodeURIComponent(s.username), onclick: function () { closeList(); } }, 'Xem tiến độ'),
+          ' ',
+          h('a', { class: 'small', href: '#/hoi-thay/' + encodeURIComponent(c.id) + '/' + encodeURIComponent(s.username), onclick: function () { closeList(); } }, 'Nhắn tin'),
+          ' ',
           h('button', { type: 'button', class: 'link-btn small', onclick: function () { closeList(); studentPwDialog(c, s); } }, 'Đổi mật khẩu'));
       })) : h('p', { class: 'muted' }, 'Lớp chưa có học sinh nào.'),
       function (close) {
@@ -9076,6 +9133,24 @@
     imageStore: imageStore,
     forgetCourse: function (id) { coursesCache = null; delete viewCache['course:' + id]; },
     store: store,
+    getCourses: getCourses,
+    mergedCourses: mergedCourses,
+    courseColor: courseColor,
+    classBadge: classBadge,
+    pageHead: pageHead,
+    icon: icon,
+    getBlob: getBlob,
+    blobUrl: blobUrl,
+    compressImage: compressImage,
+    isHeic: isHeic,
+    readBase64: readBase64,
+    openViewer: openViewer,
+    fileKind: fileKind,
+    fmtSize: fmtSize,
+    fmtDate: fmtDate,
+    isDemo: isDemo,
+    MAX_BYTES: MAX_BYTES,
+    forgetQaList: function () { qaListCache = null; },
     getMe: function () { return me; },
     getSeq: function () { return routeSeq; },
     isCurrent: function (seq) { return seq === routeSeq; }
