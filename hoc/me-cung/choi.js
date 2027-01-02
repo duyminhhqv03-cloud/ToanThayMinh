@@ -1,5 +1,6 @@
 /* Mê cung giải mã – lõi game (window.MC): đi trong mê cung, rương câu hỏi, sói, ống năng lượng, gợi ý 3 mức, bảng Top 10.
- * Chơi một mình: 3 màn bản đồ cố định, 3 rương, mật mã 3 chữ số. Cả lớp (phong.js): mê cung sinh theo state.hat, mỗi câu một rương.
+ * Chơi một mình: 3 màn cố định, mỗi câu đúng cho một chữ số mật mã. Cả lớp (phong.js): mê cung sinh theo state.hat.
+ * Mê cung có 2–3 đường tới cổng (S.tuyen = số câu từng đường), rương chắn ngang lối nên đã đến là phải trả lời.
  * Năng lượng (0–100): dùng gợi ý thì tụt, trả lời đúng / nhặt quả mọng thì hồi, hết cũng KHÔNG thua: cáo tự hồi dần tới 25.
  */
 (function () {
@@ -9,11 +10,10 @@
   var MAT_KHI_BAT = 15, HOI_QUA = 12, HOI_DUNG = 10, HOI_TU_LUC = 20, TU_HOI_TOI = 25;
   var TOC_DO = 7.2, TOC_SOI = 2.3; // ô mỗi giây
   var H = [[0, -1], [-1, 0], [0, 1], [1, 0]];
-  var BAN_DO = {
-    1: ["#######################","#.....#.......#......E#","#.#.#.###.#.###.###.###","#.#.#...#.#.#...#.#...#","#.#.###.###.#.###.###.#","#.#...#2..#.....#.#...#","#.###.###.#####.#.#.#.#","#...#.#.......#...#.#.#","#####.#######.#.###.#.#","#.....#...#...#.#...#.#","#.#####.#.#.#####.###.#","#..1#...#.#.....#...#.#","#.#.#.###.#####.###.#.#","#.#...#...#...#.#.3.#.#","#######.###.###.#.###.#","#.......#.........#...#","#######################"],
-    2: ["###############################", "#.....#.........#.....#......E#", "#.###.#.###.###.#.###.#.#####.#", "#.#.#...#...#...#...#.#...#...#", "#.#.#####.###.###.#.#.#.#.#####", "#.#...#...#...#...#.#.#.#.#...#", "#.###.#.#####.#####.#.###.#.#.#", "#.....#.....#.#...#.#...#...#.#", "#####.#####.#.#.#.#2###.#.###.#", "#.#...#...#.#...#...#...#.#...#", "#.#.###.###.#########.###.#.#.#", "#.......#...#.........#...#.#.#", "#.#####.#.#######.#####.###.###", "#.#...#.#.......#...#.....#...#", "###.#.#.#######.###.#######.#.#", "#...#.#.......#.#.#.......#.#.#", "#.###.#####.###1#.#######.#.#.#", "#.#.#.....#.#...#.#.....#.#.#.#", "#.#.#####.###.###.#.#.###.###.#", "#.#...#...#...#.#...#.#...#3..#", "#.#.###.###.###.#.###.#.###.#.#", "#.#.........#.......#.......#.#", "###############################"],
-    3: ["###############################", "#.........#.......#.....#....E#", "#.#.#####.#.#.###.#####.#.###.#", "#.#.....#.#.#.#...#...#...#...#", "#.#####1#.#.#.#.###.#.#.###.#.#", "#.....#.#.#.#.#.#...#.#...#.#.#", "#######.#.###.#.#.#.#.#####.#.#", "#.....#.#.....#.#.#.#...#...#.#", "#.###.#.#######.###.###.#.###.#", "#...#...#.......#...#.#...#.#.#", "#.#.#####.#######.###.#####.#.#", "#.#.#...#.#.....#...#.......#.#", "###.#.###.#.###.#.#.#.###.#.#.#", "#...#.2...#...#...#3#.#...#.#.#", "#.###.#######.#####.#.#.#####.#", "#...#.......#.....#.#.#.....#.#", "#.#.#######.###.###.#######.#.#", "#.#...#.....#...#...#.....#...#", "#.###.#.#####.###.###.###.#.###", "#.#...#...#.....#.......#.#.#.#", "###.#####.###############.#.#.#", "#...#.....................#...#", "###############################"]
-  };
+  // Chơi một mình: hạt giống cố định để bảng Top 10 công bằng. tuyen = số câu trên từng đường tới cổng
+  var MAN = { 1: { hat: 11, C: 23, R: 17, tuyen: [3, 4] }, 2: { hat: 27, C: 29, R: 19, tuyen: [3, 4, 5] }, 3: { hat: 35, C: 31, R: 21, tuyen: [4, 5] } };
+  var TUYEN = [[2, 3], [3, 4], [3, 4, 5], [4, 5, 6]]; // các lựa chọn cho phòng cả lớp
+  var BU_DIEM = 80, BU_GIAY = 20; // đi đường ít câu hơn: mỗi câu thiếu được bù điểm (cả lớp) / cộng giây (một mình)
   var D = window.DH;
   function $(id) { return document.getElementById(id); }
   function gio() { return window.performance && performance.now ? performance.now() : Date.now(); }
@@ -62,63 +62,84 @@
   }
 
   /* ═════════ Mê cung ═════════ */
-  function taoMeCung(hat, C, R, soRuong) {
-    var r = D.rng(hat), o = [], i, j, k, x, y;
-    for (j = 0; j < R; j++) { o.push([]); for (i = 0; i < C; i++) o[j].push('#'); }
-    var ngan = [[1, R - 2]]; o[R - 2][1] = '.';
-    while (ngan.length) {
-      var t = ngan[ngan.length - 1], ds = [];
-      for (k = 0; k < 4; k++) { x = t[0] + H[k][0] * 2; y = t[1] + H[k][1] * 2; if (x > 0 && y > 0 && x < C - 1 && y < R - 1 && o[y][x] === '#') ds.push(k); }
-      if (!ds.length) { ngan.pop(); continue; }
-      k = ds[Math.floor(r() * ds.length)]; o[t[1] + H[k][1]][t[0] + H[k][0]] = '.'; x = t[0] + H[k][0] * 2; y = t[1] + H[k][1] * 2; o[y][x] = '.'; ngan.push([x, y]);
+  /** Mê cung nhiều đường: mỗi đường là một chuỗi vùng, giữa hai vùng liền nhau chỉ có MỘT lối, rương chắn đúng lối đó.
+   *  Trả {rows, ruong, cauCua, cuoi}: cauCua[i] = số thứ tự câu của rương i, cuoi = các rương dẫn vào vùng có cổng. */
+  function taoMeCung(hat, C, R, tuyen, soCau) {
+    for (var lan = 0; lan < 400; lan++) { var m = thuMeCung(hat * 401 + lan, C, R, tuyen, soCau); if (m) return m; }
+    throw new Error('Không dựng được mê cung');
+  }
+  function thuMeCung(hat, C, R, tuyen, soCau) {
+    var r = D.rng(hat), cc = (C - 1) / 2, rr = (R - 1) / 2, N = cc * rr, vung = [], dai = [], i, k, n, a, b, so = 2, chuoi = [];
+    function ke(o, h) { var x = o % cc + H[h][0], y = Math.floor(o / cc) + H[h][1]; return x < 0 || y < 0 || x >= cc || y >= rr ? -1 : y * cc + x; }
+    for (i = 0; i < tuyen.length; i++) dai.push([]);
+    var thu = tuyen.slice(); for (i = thu.length - 1; i > 0; i--) { k = Math.floor(r() * (i + 1)); a = thu[i]; thu[i] = thu[k]; thu[k] = a; }
+    // Vùng 0 quanh chỗ xuất phát, vùng 1 quanh cổng, phần còn lại chia dải theo hướng đi
+    for (i = 0; i < N; i++) {
+      var x = i % cc, v = rr - 1 - Math.floor(i / cc), u = cc - 1 - x, w = rr - 1 - v;
+      if (x + v <= 2) { vung[i] = 0; continue; } if (u + w <= 2) { vung[i] = 1; continue; }
+      var X = x / (cc - 1), Y = v / (rr - 1), t = (X + Y) / 2, rong = Math.max(0.02, Math.min(t, 1 - t)) * 2, s = Math.max(0, Math.min(0.999, ((X - Y) / rong + 1) / 2 + (r() - 0.5) * 0.07));
+      vung[i] = -1; dai[Math.floor(s * tuyen.length)].push([t + (r() - 0.5) * 0.04, i]);
     }
-    // Mở bớt ngõ cụt để có đường vòng chạy sói và để cả bầy không kẹt một lối
-    for (j = 1; j < R - 1; j += 2) for (i = 1; i < C - 1; i += 2) {
-      var tuong = [], mo = 0;
-      for (k = 0; k < 4; k++) { x = i + H[k][0]; y = j + H[k][1]; if (o[y][x] === '#') { if (x > 0 && y > 0 && x < C - 1 && y < R - 1) tuong.push([x, y]); } else mo++; }
-      if (mo === 1 && tuong.length && r() < 0.75) { k = tuong[Math.floor(r() * tuong.length)]; o[k[1]][k[0]] = '.'; }
+    for (n = 0; n < tuyen.length; n++) {
+      var ds = dai[n].sort(function (p, q) { return p[0] - q[0]; }), khuc = thu[n] - 1, cs = [0]; if (ds.length < khuc * 3) return null;
+      for (i = 0; i < ds.length; i++) vung[ds[i][1]] = so + Math.min(khuc - 1, Math.floor(i * khuc / ds.length));
+      for (i = 0; i < khuc; i++) cs.push(so + i); so += khuc; cs.push(1); chuoi.push(cs);
+    }
+    // Mỗi vùng giữ mảng liền lớn nhất, ô rời nhập vào vùng bên cạnh
+    var xem = [], giu = []; for (i = 0; i < so; i++) giu.push([]);
+    for (i = 0; i < N; i++) if (!xem[i]) { var q = [i]; xem[i] = 1; for (k = 0; k < q.length; k++) for (b = 0; b < 4; b++) { a = ke(q[k], b); if (a >= 0 && !xem[a] && vung[a] === vung[i]) { xem[a] = 1; q.push(a); } } if (q.length > giu[vung[i]].length) giu[vung[i]] = q; }
+    var moi = []; for (i = 0; i < so; i++) { if (!giu[i].length) return null; for (k = 0; k < giu[i].length; k++) moi[giu[i][k]] = i; }
+    for (var doi = true; doi;) { doi = false; for (i = 0; i < N; i++) if (moi[i] === undefined) { b = Math.floor(r() * 4); for (k = 0; k < 4; k++) { a = ke(i, (k + b) % 4); if (a >= 0 && moi[a] !== undefined) { moi[i] = moi[a]; doi = true; break; } } } }
+    vung = moi;
+    var o = []; for (i = 0; i < R; i++) { o.push([]); for (k = 0; k < C; k++) o[i].push('#'); }
+    function px(c) { return [c % cc * 2 + 1, Math.floor(c / cc) * 2 + 1]; }
+    function duc(c, h) { var p = px(c); o[p[1] + H[h][1]][p[0] + H[h][0]] = '.'; }
+    // Trong mỗi vùng: đường ngoằn ngoèo nối kín, mở bớt ngõ cụt để có lối vòng
+    var qua = [];
+    for (i = 0; i < N; i++) { var p0 = px(i); o[p0[1]][p0[0]] = '.'; if (qua[i]) continue; var ngan = [i]; qua[i] = 1;
+      while (ngan.length) { var c = ngan[ngan.length - 1], ung = []; for (k = 0; k < 4; k++) { a = ke(c, k); if (a >= 0 && !qua[a] && vung[a] === vung[c]) ung.push(k); } if (!ung.length) { ngan.pop(); continue; } k = ung[Math.floor(r() * ung.length)]; duc(c, k); a = ke(c, k); qua[a] = 1; ngan.push(a); } }
+    for (i = 0; i < N; i++) { var mo = 0, kin = [], p1 = px(i); for (k = 0; k < 4; k++) { a = ke(i, k); if (o[p1[1] + H[k][1]][p1[0] + H[k][0]] !== '#') mo++; else if (a >= 0 && vung[a] === vung[i]) kin.push(k); } if (mo === 1 && kin.length && r() < 0.7) duc(i, kin[Math.floor(r() * kin.length)]); }
+    // Rương ở lối duy nhất giữa hai vùng liền nhau
+    var ruong = [], cauCua = [], cuoi = [], dem = 0;
+    for (n = 0; n < chuoi.length; n++) for (k = 1; k < chuoi[n].length; k++) {
+      var cap = []; for (i = 0; i < N; i++) if (vung[i] === chuoi[n][k - 1]) for (b = 0; b < 4; b++) { a = ke(i, b); if (a >= 0 && vung[a] === chuoi[n][k]) cap.push([i, b]); }
+      if (!cap.length) return null; var ch = cap[Math.floor(r() * cap.length)], p2 = px(ch[0]); duc(ch[0], ch[1]);
+      if (k === chuoi[n].length - 1) cuoi.push(ruong.length); ruong.push([p2[0] + H[ch[1]][0], p2[1] + H[ch[1]][1]]); cauCua.push(dem++ % soCau);
     }
     o[1][C - 2] = 'E';
-    // Rương rải đều: luôn chọn ô xa các ô đã chọn nhất
-    var chon = [[1, R - 2], [C - 2, 1]], ruong = [];
-    for (var n = 0; n < soRuong; n++) {
-      var tot = null, diem = -1;
-      for (j = 1; j < R - 1; j += 2) for (i = 1; i < C - 1; i += 2) {
-        var gan = 1e9; for (k = 0; k < chon.length; k++) gan = Math.min(gan, Math.abs(chon[k][0] - i) + Math.abs(chon[k][1] - j));
-        gan += r() * 2.5; if (gan > diem) { diem = gan; tot = [i, j]; }
-      }
-      chon.push(tot); ruong.push(tot);
-    }
-    ruong.sort(function (a, b) { return (a[0] - a[1]) - (b[0] - b[1]); });
-    return { rows: o.map(function (h) { return h.join(''); }), ruong: ruong };
+    return { rows: o.map(function (h) { return h.join(''); }), ruong: ruong, cauCua: cauCua, cuoi: cuoi };
   }
-  function doiBanDo(ds) { // bản đồ chữ cố định: chữ số là rương
-    var ruong = [], rows = ds.map(function (h, j) { return h.replace(/\d/g, function (so, i) { ruong[+so - 1] = [i, j]; return '.'; }); });
-    return { rows: rows, ruong: ruong };
-  }
+  /** Các lựa chọn số câu mà đề có đủ câu để dùng. */
+  function chonTuyen(soCau) { return TUYEN.filter(function (t) { return t[t.length - 1] <= soCau; }); }
   function tuong(x, y) { var h = S.rows[y]; return !h || !h.charAt(x) || h.charAt(x) === '#'; }
   /** Đường ngắn nhất từ a tới b: mảng ô, không gồm a. null nếu không tới được. */
-  function duong(a, b) {
+  function duong(a, b, duocQua) {
     var C = S.C, dau = a[1] * C + a[0], cuoi = b[1] * C + b[0], truoc = {}, hang = [dau]; truoc[dau] = -1;
     for (var q = 0; q < hang.length && truoc[cuoi] === undefined; q++) {
       var x = hang[q] % C, y = Math.floor(hang[q] / C);
-      for (var k = 0; k < 4; k++) { var nx = x + H[k][0], ny = y + H[k][1], m = ny * C + nx; if (!tuong(nx, ny) && truoc[m] === undefined) { truoc[m] = hang[q]; hang.push(m); } }
+      for (var k = 0; k < 4; k++) { var nx = x + H[k][0], ny = y + H[k][1], m = ny * C + nx; if (!tuong(nx, ny) && truoc[m] === undefined && (!duocQua || duocQua(x, y, nx, ny))) { truoc[m] = hang[q]; hang.push(m); } }
     }
     if (truoc[cuoi] === undefined) return null;
     var ra = []; for (var c = cuoi; c !== dau; c = truoc[c]) ra.unshift([c % C, Math.floor(c / C)]);
     return ra;
   }
 
+  /** Rương chưa mở ở ô này (-1 nếu không có): chắn lối, chỉ được bước vào để trả lời hoặc lùi lại chỗ cũ. */
+  function chan(x, y) { var i = oRuong(x, y); return i >= 0 && !S.mo[i] ? i : -1; }
+  function buocDuoc(x, y, nx, ny) { return chan(x, y) < 0 || (!!S.vao && S.vao[0] === nx && S.vao[1] === ny); }
+
   /* ═════════ Trạng thái ván ═════════ */
   var S = null, canvas = $('map'), g = canvas.getContext('2d'), canh = null, o = 48, dpr = 1, W = 0, Hh = 0, cam = { x: 0, y: 0 }, hat = [], phimGiu = [], hopMo = null, chayVong = false;
 
   function batDau(cfg) {
-    var tro = cfg.vai !== 'xem', lop = !!cfg.boCau, man = cfg.chuDe || 1, n = lop ? cfg.boCau.length : 3, md;
-    if (lop) md = taoMeCung(cfg.hat || 1, n > 6 ? 29 : 23, n > 6 ? 17 : 15, n); else md = doiBanDo(BAN_DO[man]);
-    S = { vai: cfg.vai, lop: lop, man: man, rows: md.rows, ruong: md.ruong, C: md.rows[0].length, R: md.rows.length, cau: cfg.boCau || window.MCCau.man(man), ten: cfg.ten || '', mau: cfg.mau || 0,
+    var tro = cfg.vai !== 'xem', lop = !!cfg.boCau, man = cfg.chuDe || 1, n, md, M = MAN[man], ty = lop ? cfg.tuyen || chonTuyen(cfg.boCau.length)[cfg.boCau.length > 3 ? 1 : 0] : M.tuyen, i, cau = [];
+    if (lop) md = taoMeCung(cfg.hat || 1, ty.length > 2 ? 29 : 25, ty.length > 2 ? 17 : 15, ty, cfg.boCau.length); else md = taoMeCung(M.hat, M.C, M.R, ty, 99);
+    n = md.ruong.length;
+    for (i = 0; i < n; i++) cau.push(lop ? cfg.boCau[md.cauCua[i]] : window.MCCau.man(man)[i % 3]);
+    S = { vai: cfg.vai, lop: lop, man: man, rows: md.rows, ruong: md.ruong, cauCua: md.cauCua, cuoi: md.cuoi, tuyen: ty, dai: ty[ty.length - 1], no: -1, vao: null, traLoi: 0, C: md.rows[0].length, R: md.rows.length, cau: cau, ten: cfg.ten || '', mau: cfg.mau || 0,
       x: 1, y: md.rows.length - 2, px: 1, py: md.rows.length - 2, di: [], trai: false, mana: 100, diem: 0, dung: 0, sai: 0, goiY: 0, phat: 0, thoat: 0, xong: false, khoa: false, tamDung: false,
-      mo: [], ma: [], tro: [], saiCau: [], xem: [], an: [], lan: [], troi: 0, batDauDi: false, soi: null, qua: [], ban: {}, baoCao: cfg.baoCao || null, hoiLai: 0, chuRong: 0 };
-    for (var i = 0; i < n; i++) { S.mo.push(false); S.ma.push(''); S.tro.push(0); S.saiCau.push(0); S.xem.push(false); S.an.push([]); S.lan.push(0); }
+      mo: [], ma: [], tro: [], saiCau: [], xem: [], an: [], lan: [], troi: 0, batDauDi: false, soi: null, qua: [], ban: {}, baoCao: cfg.baoCao || null, hoiLai: 0, kho: [] };
+    for (i = 0; i < n; i++) { S.mo.push(false); S.tro.push(0); S.saiCau.push(0); S.xem.push(false); S.an.push([]); S.lan.push(0); }
     for (var y = 0; y < S.R; y++) if (S.rows[y].indexOf('E') >= 0) S.cong = [S.rows[y].indexOf('E'), y];
     if (cfg.kp) khoiPhuc(cfg.kp);
     raiQua();
@@ -126,7 +147,7 @@
     $('menu').hidden = true; $('hud').hidden = false; $('pad').hidden = !tro || doc('ttm_mecung_pad') === '0';
     $('mana').style.display = $('oMa').style.display = tro ? '' : 'none'; $('nutDung').style.display = $('dongHo').style.display = lop ? 'none' : ''; $('nutLuat').style.display = tro ? '' : 'none';
     dongHop(true); hat = []; phimGiu = []; canh = null; coLai(); veMana(); veOMa();
-    if (tro && !lop) bao('Chạm vào chỗ muốn đến, hoặc dùng phím mũi tên. Tìm 3 rương vàng nhé!', 5000);
+    if (tro && !lop) bao('Chạm vào chỗ muốn đến, hoặc dùng phím mũi tên. Có ' + ty.length + ' đường tới cổng, mỗi đường một số câu khác nhau!', 5000);
     if (!chayVong) { chayVong = true; cuoi = gio(); requestAnimationFrame(khung); }
   }
   function khoiPhuc(k) {
@@ -135,6 +156,8 @@
     if (typeof k.mana === 'number') S.mana = k.mana;
     S.diem = k.diem || 0; S.dung = k.dung || 0; S.sai = k.sai || 0; S.goiY = k.goiY || 0; S.xong = !!k.xong;
     for (var i = 0; i < S.mo.length; i++) S.mo[i] = String(k.r || '').charAt(i) === '1';
+    S.traLoi = soCauMo(); S.no = typeof k.no === 'number' && S.mo[k.no] === false ? k.no : -1;
+    String(k.k || '').split('').forEach(function (v, j) { S.kho[j] = +v || 0; });
   }
   function raiQua() {
     var r = D.rng(S.lop ? 77 : 5 + S.man), so = Math.round(S.C * S.R / 62), lan = 0;
@@ -145,10 +168,13 @@
     }
   }
   function oRuong(x, y) { for (var i = 0; i < S.ruong.length; i++) if (S.ruong[i][0] === x && S.ruong[i][1] === y) return i; return -1; }
-  function duRuong() { for (var i = 0; i < S.mo.length; i++) if (!S.mo[i]) return false; return true; }
+  function duRuong() { return S.cuoi.some(function (i) { return S.mo[i]; }); } // đã mở rương cuối của một đường
+  function soCauMo() { var co = {}, n = 0; S.mo.forEach(function (v, i) { if (v && !co[S.cauCua[i]]) { co[S.cauCua[i]] = 1; n++; } }); return n; }
+  function gapKho(i) { var c = S.cauCua[i]; S.kho[c] = Math.min(9, (S.kho[c] || 0) + 1); } // để thầy cô biết câu nào cần chữa
   function baoCao() {
     if (!S || !S.baoCao) return;
-    S.baoCao({ o: S.x + ',' + S.y, mana: Math.round(S.mana), diem: S.diem, dung: S.dung, sai: S.sai, goiY: S.goiY, r: S.mo.map(function (v) { return v ? '1' : '0'; }).join(''), xong: S.xong });
+    var o = chan(S.x, S.y) >= 0 && S.vao ? S.vao : [S.x, S.y], k = ''; for (var j = 0; S.lop && j < 15; j++) k += S.kho[j] || 0;
+    S.baoCao({ o: o[0] + ',' + o[1], no: S.no, so: S.traLoi, k: k, mana: Math.round(S.mana), diem: S.diem, dung: S.dung, sai: S.sai, goiY: S.goiY, r: S.mo.map(function (v) { return v ? '1' : '0'; }).join(''), xong: S.xong });
   }
 
   /* ═════════ Năng lượng, thanh trên ═════════ */
@@ -165,8 +191,8 @@
   }
   function veOMa() {
     var b = xoa($('oMa')), i, so = 0;
-    if (S.lop) { for (i = 0; i < S.mo.length; i++) if (S.mo[i]) so++; them(b, el('span', 'dem', 'Rương ', el('b', '', so + '/' + S.mo.length))); them(b, el('span', 'dem', el('b', '', S.diem), ' điểm')); return; }
-    for (i = 0; i < 3; i++) them(b, el('span', 'o' + (S.mo[i] ? ' co' : ''), S.ma[i] || String(i + 1)));
+    if (S.lop) { them(b, el('span', 'dem', 'Đã mở ', el('b', '', S.traLoi))); them(b, el('span', 'dem', el('b', '', S.diem), ' điểm')); return; }
+    so = Math.max(S.tuyen[0], S.ma.length); for (i = 0; i < so; i++) them(b, el('span', 'o' + (S.ma[i] ? ' co' : ''), S.ma[i] || '?'));
   }
   var baoHen = 0;
   function bao(chu, ms) { var b = $('bao'); b.textContent = chu; b.className = 'hien'; clearTimeout(baoHen); baoHen = setTimeout(function () { b.className = ''; }, ms || 3200); }
@@ -177,14 +203,19 @@
   function duocDi() { return S && S.vai !== 'xem' && !hopMo && !S.xong && !S.khoa && !S.tamDung; }
   function toi(x, y) {
     if (!duocDi() || tuong(x, y)) return;
-    var dau = S.di.length ? S.di[0] : [S.x, S.y], d = duong(dau, [x, y]); if (!d) return;
+    var dau = S.di.length ? S.di[0] : [S.x, S.y], d;
+    d = duong(dau, [x, y], function (ax, ay, bx, by) { return buocDuoc(ax, ay, bx, by) && (chan(bx, by) < 0 || (bx === x && by === y)); });
+    if (!d) { // phải qua rương: đi tới rương đầu tiên trên đường
+      d = duong(dau, [x, y], function (ax, ay, bx, by) { return ax !== dau[0] || ay !== dau[1] || buocDuoc(ax, ay, bx, by); }); if (!d) return;
+      for (var c = 0; c < d.length; c++) if (chan(d[c][0], d[c][1]) >= 0) { d = d.slice(0, c + 1); x = d[c][0]; y = d[c][1]; break; }
+    }
     if (!d.length && !S.di.length) return dungChan();
     S.di = S.di.length ? [dau].concat(d) : d; S.dich = [x, y];
   }
   function buoc(k) {
     if (!duocDi()) return; moAm();
     if (S.di.length) { S.di = [S.di[0]]; S.re = k; return; }
-    var x = S.x + H[k][0], y = S.y + H[k][1]; if (!tuong(x, y)) S.di = [[x, y]];
+    var x = S.x + H[k][0], y = S.y + H[k][1]; if (!tuong(x, y) && buocDuoc(S.x, S.y, x, y)) S.di = [[x, y]];
   }
   function diTiep(ms) {
     var con = TOC_DO * ms / 1000;
@@ -193,11 +224,11 @@
       var t = S.di[0], dx = t[0] - S.px, dy = t[1] - S.py, xa = Math.abs(dx) + Math.abs(dy);
       if (dx) S.trai = dx < 0;
       if (xa > con) { S.px += (dx > 0 ? 1 : dx < 0 ? -1 : 0) * con; S.py += (dy > 0 ? 1 : dy < 0 ? -1 : 0) * con; return; }
-      con -= xa; S.px = S.x = t[0]; S.py = S.y = t[1]; S.batDauDi = true; S.huong = [dx, dy]; S.di.shift(); toiO();
+      con -= xa; var cu = [S.x, S.y]; S.px = S.x = t[0]; S.py = S.y = t[1]; S.batDauDi = true; S.huong = [dx > 0.001 ? 1 : dx < -0.001 ? -1 : 0, dy > 0.001 ? 1 : dy < -0.001 ? -1 : 0]; S.di.shift(); if (chan(S.x, S.y) >= 0) { S.vao = cu; S.di = []; S.re = undefined; phimGiu = []; } toiO();
       if (hopMo) return;
       if (!S.di.length) {
         var k = phimGiu.length ? phimGiu[phimGiu.length - 1] : S.re; S.re = undefined;
-        if (k !== undefined && !tuong(S.x + H[k][0], S.y + H[k][1])) { S.di = [[S.x + H[k][0], S.y + H[k][1]]]; continue; }
+        if (k !== undefined && !tuong(S.x + H[k][0], S.y + H[k][1]) && buocDuoc(S.x, S.y, S.x + H[k][0], S.y + H[k][1])) { S.di = [[S.x + H[k][0], S.y + H[k][1]]]; continue; }
         dungChan(); return;
       }
     }
@@ -207,31 +238,42 @@
     if (Math.random() < 0.8) hat.push({ k: 'tron', x: S.px + 0.5, y: S.py + 0.82, vx: (Math.random() - 0.5) * 0.5, vy: -0.3, t: 0, d: 420, r: 0.07, mau: 'rgba(255,255,255,.6)' });
     for (var i = 0; i < S.qua.length; i++) { var q = S.qua[i]; if (q.x === S.x && q.y === S.y && !q.lai && S.mana < 100) { q.lai = S.troi + 45000; tieng('qua'); no(q.x, q.y, 9, ['#ff6d84', '#ffe08a']); doiMana(HOI_QUA); baoCao(); } }
   }
-  function dungChan() { // chỉ mở rương / cổng khi cáo dừng lại, đi ngang qua thì không
+  function dungChan() { // rương chắn lối nên đã đến là phải trả lời; còn nợ câu cũ thì chưa được mở rương khác
     if (S.soi) return;
-    var i = oRuong(S.x, S.y); if (i >= 0 && !S.mo[i]) return hoi(i);
+    var i = chan(S.x, S.y);
+    if (i >= 0 && S.no >= 0 && S.no !== i) { bao('Con còn nợ câu hỏi ở rương ' + (S.no + 1) + '. Quay lại trả lời trước nhé!', 3600); return; }
+    if (i >= 0) return hoi(i);
     if (S.x === S.cong[0] && S.y === S.cong[1]) vaoCong();
   }
 
   /* ═════════ Sói ═════════ */
+  /** Lối chạy xa nhất (số ô) từ ô v mà không phải qua rương chưa mở. */
+  function loiChay(v) {
+    var q = [[v[0], v[1], 1]], co = {}, n = 0, xa = 1; co[v] = 1;
+    while (n < q.length) { var p = q[n++]; xa = p[2]; for (var k = 0; k < 4; k++) { var t = [p[0] + H[k][0], p[1] + H[k][1]]; if (!tuong(t[0], t[1]) && !co[t] && chan(t[0], t[1]) < 0) { co[t] = 1; q.push([t[0], t[1], p[2] + 1]); } } }
+    return xa;
+  }
   function thaSoi(i) {
-    var xa = null, tot = -1;
-    for (var y = 1; y < S.R - 1; y++) for (var x = 1; x < S.C - 1; x++) {
-      if (tuong(x, y) || Math.abs(x - S.x) + Math.abs(y - S.y) > 11) continue;
-      var d = duong([x, y], [S.x, S.y]); if (d && d.length >= 6 && d.length <= 9 && Math.random() * 10 + d.length > tot) { tot = Math.random() * 10 + d.length; xa = [x, y]; }
+    // Sói xuất hiện phía SAU rương nên phía cáo đứng luôn còn đường chạy
+    var v = S.vao || [S.x, S.y], xa = [2 * S.x - v[0], 2 * S.y - v[1]], sau = [], a = [S.x, S.y];
+    if (tuong(xa[0], xa[1])) xa = S.cong;
+    for (var y = Math.max(1, S.y - 5); y < Math.min(S.R - 1, S.y + 6); y++) for (var x = Math.max(1, S.x - 5); x < Math.min(S.C - 1, S.x + 6); x++) {
+      if (tuong(x, y) || oRuong(x, y) >= 0) continue;
+      var d = duong([x, y], a); if (d && d.length >= 3 && d.length <= 5 && (d[d.length - 2][0] !== v[0] || d[d.length - 2][1] !== v[1])) sau.push([x, y]);
     }
-    if (!xa) xa = S.cong;
-    S.soi = { i: i, goc: [S.x, S.y], px: xa[0], py: xa[1], x: xa[0], y: xa[1], con: 5000, nhay: 1900 + Math.random() * 900, keu: 0, cho: 350, trai: false };
-    document.body.classList.add('nguy'); tieng('sai'); bao('🐺 Chưa đúng rồi! Chạy khỏi sói trong 5 giây nhé!', 2600);
+    if (sau.length) xa = sau[Math.floor(Math.random() * sau.length)];
+    var cach = duong(xa, a), dai = loiChay(v), con = Math.max(1500, Math.min(5000, 350 + ((cach ? cach.length : 2) + dai - 1.2) / TOC_SOI * 850)); // lối ngắn thì sói bỏ cuộc sớm, lúc nào cũng chạy thoát được
+    S.soi = { i: i, goc: [S.x, S.y], vao: S.vao, px: xa[0], py: xa[1], x: xa[0], y: xa[1], con: con, nhay: dai < 12 ? 1e9 : 1900 + Math.random() * 900, keu: 0, cho: 350, trai: false };
+    document.body.classList.add('nguy'); tieng('sai'); bao('🐺 Chưa đúng rồi! Chạy khỏi sói trong ' + Math.ceil(con / 1000) + ' giây nhé!', 2600);
     no(xa[0], xa[1], 14, ['#8b93b5', '#c5cbe0']);
   }
   function soiDi(ms) {
     var s = S.soi; s.con -= ms; s.keu -= ms; s.cho -= ms; s.nhay -= ms;
     if (s.keu <= 0) { s.keu = 420; tieng('soi'); }
-    if (s.nhay <= 0 && s.con > 1200) { // sói nhảy ra chặn đầu một lần
+    if (s.nhay <= 0 && s.con > 1200) { // sói nhảy ra chặn đầu một lần, cách ít nhất 6 ô để kịp quay lại
       s.nhay = 1e9; var tx = S.x, ty = S.y, h = S.huong || [0, 0], k = 0;
-      while (k < 4 && (h[0] || h[1]) && !tuong(tx + h[0], ty + h[1])) { tx += h[0]; ty += h[1]; k++; }
-      if (k >= 3) { s.px = s.x = tx; s.py = s.y = ty; s.cho = 650; no(tx, ty, 16, ['#fff47d', '#8b93b5']); bao('⚡ Sói chặn đầu! Quay lại!', 1300); }
+      while (k < 8 && (h[0] || h[1]) && !tuong(tx + h[0], ty + h[1]) && chan(tx + h[0], ty + h[1]) < 0) { tx += h[0]; ty += h[1]; k++; }
+      if (k >= 6) { s.px = s.x = tx; s.py = s.y = ty; s.cho = 650; no(tx, ty, 16, ['#fff47d', '#8b93b5']); bao('⚡ Sói chặn đầu! Quay lại!', 1300); }
     }
     if (s.cho <= 0) {
       var con = TOC_SOI * ms / 1000;
@@ -245,12 +287,12 @@
       }
     }
     if (Math.abs(s.px - S.px) + Math.abs(s.py - S.py) < 0.55) {
-      var goc = s.goc, i = s.i; hetSoi(); tieng('sai'); no(S.px, S.py, 18, ['#ffb057', '#fff']);
+      var goc = s.goc, i = s.i; S.vao = s.vao; hetSoi(); tieng('sai'); no(S.px, S.py, 18, ['#ffb057', '#fff']);
       S.x = S.px = goc[0]; S.y = S.py = goc[1]; S.di = []; doiMana(-MAT_KHI_BAT); baoCao();
       hopChu('Sói tóm được đuôi cáo!', ['Cáo con vùng ra được và chạy về rương ' + (i + 1) + ', nhưng mất ' + MAT_KHI_BAT + ' năng lượng.', 'Lần này con đọc kỹ đề, dùng gợi ý nếu cần nhé.'], 'Thử lại rương ' + (i + 1), function () { dongHop(); hoi(i); });
       return;
     }
-    if (s.con <= 0) { var ii = s.i; hetSoi(); S.thoat++; tieng('dung'); bao('Thoát rồi! Quay lại rương ' + (ii + 1) + ' để thử lại nhé.', 3600); }
+    if (s.con <= 0) { var ii = s.i; hetSoi(); S.thoat++; tieng('dung'); bao('Thoát rồi! Quay lại rương ' + (ii + 1) + ' để trả lời nhé.', 3600); if (chan(S.x, S.y) >= 0 && !S.di.length) dungChan(); }
   }
   function hetSoi() { S.soi = null; document.body.classList.remove('nguy'); }
 
@@ -279,6 +321,7 @@
   }
 
   function hoi(i) {
+    S.no = i; baoCao();
     var q = S.cau[i], mc = q.type === 'mc', muc = mucGiup(q), traLoi, chon = -1;
     var anh = !!q.en && doc('ttm_mecung_viet') !== '1';
     var de = el('p', 'de'), doiTieng = null;
@@ -308,25 +351,25 @@
       var free = S.saiCau[i] >= SAI_DUOC_GIUP, du = free || S.mana >= m.phi;
       var b = nut([m.ten, el('em', '', free ? 'Bác Cú tặng' : '−' + m.phi)], 'goi' + (free ? ' tang' : ''), function () {
         if (!free) { doiMana(-m.phi); S.phat += m.phi; } else S.saiCau[i] = 0;
-        S.goiY++; S.tro[i]++; if (m.loai === 'giai') S.xem[i] = true;
+        S.goiY++; S.tro[i]++; gapKho(i); if (m.loai === 'giai') S.xem[i] = true;
         if (m.an) { m.an(i); for (var z = 0; z < S.an[i].length; z++) { var bo = vungTL.children[S.an[i][z]]; bo.disabled = true; bo.className = 'bo'; if (chon === S.an[i][z]) chon = -1; } }
         tieng('goi'); baoCao(); veGiup();
       });
       b.disabled = !du; them(hang, b);
       if (free) them(hang, el('span', 'nho', '🦉 Con đã rất cố gắng, lần này Bác Cú giúp không mất năng lượng.'));
-      else if (!du) them(hang, el('span', 'nho', 'Chưa đủ năng lượng. Đóng câu hỏi, đi nhặt quả mọng rồi quay lại nhé.'));
+      else if (!du) them(hang, el('span', 'nho', 'Cáo đang mệt. Con đọc lại đề, chờ vài giây cho cáo hồi sức nhé.'));
     }
     function nop() {
       if (mc ? chon < 0 : !oNhap.value.replace(/\s/g, '')) { tb.textContent = mc ? 'Con chọn một đáp án đã nhé.' : 'Con nhập đáp số đã nhé.'; return; }
       traLoi = mc ? chon : oNhap.value;
       if (window.QuizFormat.isCorrect(q, traLoi)) return dungRoi(i);
-      S.sai++; S.saiCau[i]++;
+      S.sai++; S.saiCau[i]++; gapKho(i);
       if (S.xem[i]) { tieng('sai'); tb.textContent = 'Chưa khớp. Con xem lại bước cuối của lời giải rồi nhập lại nhé.'; baoCao(); return; }
       if (mc) S.an[i].push(chon);
       dongHop(); baoCao(); thaSoi(i);
     }
     var mana = el('div', 'manaHop', el('span', 'tim'), el('div', 'ong', el('i'), el('b')));
-    moHop([el('div', 'dau', el('h2', '', 'Rương ' + (i + 1) + (q.ten ? ' · ' + q.ten : '')), mana), de, doiTieng, giup, vungTL, tb, hang, nut('Mở rương', 'chinh', nop)], { cls: 'hoi' });
+    moHop([el('div', 'dau', el('h2', '', 'Rương ' + (i + 1) + (q.ten ? ' · ' + q.ten : '')), mana), de, doiTieng, giup, vungTL, tb, hang, nut('Mở rương', 'chinh', nop)], { cls: 'hoi', batBuoc: true, khiHoi: function () { var b = hang.querySelector('button'), m = muc[S.tro[i]]; if (b && b.disabled && m && S.mana >= m.phi) veGiup(); } });
     veGiup(); veMana(); if (oNhap && !('ontouchstart' in window)) oNhap.focus();
   }
   /** Các mức giúp của một câu: gợi ý lời → sơ đồ / loại đáp án → lời giải. */
@@ -350,25 +393,26 @@
       S.cau[i] = q.taoLai(); S.lan[i] = 1; S.tro[i] = 0; S.xem[i] = false; S.saiCau[i] = 0; tieng('qua');
       hopChu('Con hiểu cách làm rồi!', ['Giờ thử một bài cùng dạng nhưng đổi số. Làm đúng là rương mở.'], 'Làm bài tương tự', function () { dongHop(); hoi(i); }); return;
     }
-    S.mo[i] = true; tieng('dung'); no(S.x, S.y, 34, ['#ffd44d', '#ff8a5c', '#7be0a4', '#fff']);
+    S.mo.forEach(function (v, j) { if (S.cauCua[j] === S.cauCua[i]) S.mo[j] = true; }); // câu dùng chung cho hai đường thì cùng mở
+    S.no = -1; S.traLoi = soCauMo(); tieng('dung'); no(S.x, S.y, 34, ['#ffd44d', '#ff8a5c', '#7be0a4', '#fff']);
     var diem = S.xem[i] ? 20 : Math.max(30, 100 - S.saiCau[i] * 15 - (S.tro[i] ? [0, 10, 25, 25][Math.min(3, S.tro[i])] : 0));
+    if (S.traLoi > S.dai) diem = 0; // đã đủ số câu của đường dài nhất: mở thêm để đi lại, không cộng điểm
     S.diem += diem; if (tuLuc) S.dung++;
     doiMana(tuLuc ? HOI_TU_LUC : HOI_DUNG); noi = [];
     if (S.lop) { noi.push('Con được ' + diem + ' điểm.' + (tuLuc ? ' Tự làm đúng ngay lần đầu, cáo hồi ' + HOI_TU_LUC + ' năng lượng!' : '')); if (q.explain) noi.push(el('div', 'loi', el('span', '', toan(q.explain)))); }
     else {
-      var v = +q.answers[0], so = String(Math.floor(v / (q.hang === 'chục' ? 10 : 1)) % 10); S.ma[i] = so;
-      noi.push(el('div', 'loi', el('span', '', toan(q.explain)))); noi.push(el('p', '', 'Lấy chữ số hàng ' + q.hang + ' của ' + v + '. Mật mã ô ' + (i + 1) + ' là ', el('b', 'maTo', so)));
+      var v = +q.answers[0], so = String(Math.floor(v / (q.hang === 'chục' ? 10 : 1)) % 10); S.ma.push(so);
+      noi.push(el('div', 'loi', el('span', '', toan(q.explain)))); noi.push(el('p', '', 'Lấy chữ số hàng ' + q.hang + ' của ' + v + '. Mật mã số ' + S.ma.length + ' là ', el('b', 'maTo', so)));
     }
     veOMa(); baoCao();
-    hopChu(tuLuc ? 'Tuyệt vời, mở rương!' : 'Mở rương thành công!', noi, 'Đi tiếp', function () { dongHop(); bao(duRuong() ? 'Đủ rương rồi! Chạy tới cổng ở góc trên bên phải.' : 'Tìm tiếp các rương còn sáng nhé!', 3800); });
+    hopChu(tuLuc ? 'Tuyệt vời, mở rương!' : 'Mở rương thành công!', noi, 'Đi tiếp', function () { dongHop(); bao(duRuong() ? 'Lối đã thông! Chạy tới cổng ở góc trên bên phải.' : 'Lối đã mở, đi tiếp thôi!', 3800); });
   }
   function vaoCong() {
-    if (!duRuong()) { var n = 0; S.mo.forEach(function (v) { if (!v) n++; }); bao('🔒 Cổng còn khóa. Con cần mở thêm ' + n + ' rương nữa.', 3200); return; }
-    if (S.lop) { S.diem += 50 + Math.round(S.mana / 2); return veDich(); }
-    var o1 = el('input'), tb = el('p', 'tb'); o1.maxLength = 3; o1.setAttribute('inputmode', 'numeric'); o1.placeholder = 'Mật mã'; o1.className = 'maCong'; o1.autocomplete = 'off';
-    function thu() { if (o1.value.replace(/\s/g, '') !== S.ma.join('')) { tb.textContent = 'Chưa khớp. Con xem ba ô mật mã ở thanh phía trên, đọc từ trái sang phải nhé.'; return; } dongHop(); veDich(); }
+    if (S.lop) { S.diem += 50 + Math.round(S.mana / 2) + Math.max(0, S.dai - S.traLoi) * BU_DIEM; return veDich(); }
+    var o1 = el('input'), tb = el('p', 'tb'); o1.maxLength = 12; o1.setAttribute('inputmode', 'numeric'); o1.placeholder = 'Mật mã'; o1.className = 'maCong'; o1.autocomplete = 'off';
+    function thu() { if (o1.value.replace(/\s/g, '') !== S.ma.join('')) { tb.textContent = 'Chưa khớp. Con xem các ô mật mã ở thanh phía trên, đọc từ trái sang phải nhé.'; return; } dongHop(); veDich(); }
     o1.onkeydown = function (e) { if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); thu(); } };
-    moHop([el('h2', '', 'Cổng đá cuối cùng'), el('p', '', 'Nhập ba chữ số theo thứ tự rương 1, 2, 3.'), el('div', 'nhap', o1), tb, nut('Giải mã', 'chinh', thu)]); o1.focus();
+    moHop([el('h2', '', 'Cổng đá cuối cùng'), el('p', '', 'Nhập ' + S.ma.length + ' chữ số theo thứ tự con đã mở rương.'), el('div', 'nhap', o1), tb, nut('Giải mã', 'chinh', thu)]); o1.focus();
   }
   function veDich() {
     S.xong = true; S.di = []; tieng('cong'); no(S.x, S.y, 60, ['#ffd44d', '#ff8a5c', '#7be0a4', '#8fd0ff', '#fff']); veOMa(); baoCao();
@@ -376,18 +420,18 @@
     setTimeout(ketMan, 900);
   }
   function ketMan() {
-    var ms = S.troi + S.phat * 1000, sao = S.goiY === 0 && S.sai <= 1 ? 3 : S.goiY <= 3 ? 2 : 1, man = S.man, hang = luuTop(man, ms);
+    var bu = Math.max(0, S.dai - S.traLoi) * BU_GIAY, ms = S.troi + (S.phat + bu) * 1000, sao = S.goiY === 0 && S.sai <= 1 ? 3 : S.goiY <= 3 ? 2 : 1, man = S.man, hang = luuTop(man, ms);
     var s = el('div', 'sao3'); for (var i = 0; i < 3; i++) them(s, el('span', i < sao ? 'co' : '', '★'));
     var nutTiep = nut(man < 3 ? 'Vào màn ' + (man + 1) + ': ' + D.CANH[man + 1].ten : 'Chơi lại từ màn 1', 'chinh', function () { choiMan(man < 3 ? man + 1 : 1); });
     moHop([el('h2', '', man < 3 ? 'Qua màn ' + man + '!' : 'Hoàn thành cả ba màn!'), s,
-      el('p', 'giua', dongHo(S.troi) + (S.phat ? ' + ' + S.phat + ' giây gợi ý = ' + dongHo(ms) : '') + ' · ' + S.sai + ' lần sai · ' + S.goiY + ' lần gợi ý'), el('h3', '', 'Top 10 hôm nay · Màn ' + man), bangTop(man, hang), nutTiep,
+      el('p', 'giua', dongHo(S.troi) + (S.phat ? ' + ' + S.phat + ' giây gợi ý' : '') + (bu ? ' + ' + bu + ' giây đường ngắn' : '') + (S.phat || bu ? ' = ' + dongHo(ms) : '') + ' · ' + S.sai + ' lần sai · ' + S.goiY + ' lần gợi ý'), el('h3', '', 'Top 10 hôm nay · Màn ' + man), bangTop(man, hang), nutTiep,
       el('div', 'hai', nut('Chơi lại màn ' + man, 'phu', function () { choiMan(man); }), nut('Về trang đầu', 'phu', veMenu))], { batBuoc: true, cls: 'ket' });
   }
 
   /* ═════════ Top 10 trong ngày (lưu trên máy) ═════════ */
   function docTop(man) {
     var ngay = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10), d = null;
-    try { d = JSON.parse(doc('toanthayminh.maze.v2.' + man)); } catch (e) { d = null; }
+    try { d = JSON.parse(doc('toanthayminh.maze.v3.' + man)); } catch (e) { d = null; }
     return d && d.ngay === ngay && d.ds ? d : { ngay: ngay, ds: [] };
   }
   function luuTop(man, ms) {
@@ -395,7 +439,7 @@
     var d = docTop(man), t = { ten: S.ten, ms: Math.round(ms), sai: S.sai, mau: S.mau }, cu = -1;
     for (var i = 0; i < d.ds.length; i++) if (d.ds[i].ten.toLowerCase() === S.ten.toLowerCase()) cu = i;
     if (cu < 0) d.ds.push(t); else if (t.ms < d.ds[cu].ms) d.ds[cu] = t;
-    d.ds.sort(function (a, b) { return a.ms - b.ms || a.sai - b.sai; }); d.ds = d.ds.slice(0, 10); ghi('toanthayminh.maze.v2.' + man, JSON.stringify(d)); return S.ten;
+    d.ds.sort(function (a, b) { return a.ms - b.ms || a.sai - b.sai; }); d.ds = d.ds.slice(0, 10); ghi('toanthayminh.maze.v3.' + man, JSON.stringify(d)); return S.ten;
   }
   function bangTop(man, toi) {
     var d = docTop(man).ds, b = el('div', 'top');
@@ -438,7 +482,7 @@
     var dung = S.tamDung || document.hidden || S.khoa;
     if (S.vai !== 'xem' && !S.xong && !dung && S.batDauDi) S.troi += that;
     if (S.vai !== 'xem' && !dung && !hopMo) { diTiep(ms); if (S.soi) soiDi(ms); }
-    if (S.vai !== 'xem' && !dung && S.mana < TU_HOI_TOI) { S.hoiLai += ms; if (S.hoiLai > 1500) { S.hoiLai = 0; S.mana = Math.min(TU_HOI_TOI, S.mana + 1); veMana(); } }
+    if (S.vai !== 'xem' && !dung && S.mana < TU_HOI_TOI) { S.hoiLai += ms; if (S.hoiLai > 1500) { S.hoiLai = 0; S.mana = Math.min(TU_HOI_TOI, S.mana + 1); veMana(); if (hopMo && hopMo.khiHoi) hopMo.khiHoi(); } }
     for (var i = 0; i < S.qua.length; i++) if (S.qua[i].lai && S.qua[i].lai < S.troi) S.qua[i].lai = 0;
     for (var id in S.ban) if (S.ban.hasOwnProperty(id)) { // bạn khác: đi mượt theo đường ngắn nhất
       var b = S.ban[id], con = TOC_DO * 0.96 * (b.di.length > 7 ? 2.4 : 1) * ms / 1000; b.dang = b.di.length > 0;
@@ -547,21 +591,22 @@
     tranhCanh = 1 + Math.floor(Date.now() / 60000) % 3; tranhAnh = null; moTranh();
   }
   function moPhongThay() {
-    var muc = 1, so = 6, tb = el('p', 'tb');
+    var muc = 1, tb = el('p', 'tb');
     function day(ds, dang, fn) { var b = el('div', 'chonDay'); ds.forEach(function (d) { them(b, nut(d[1], d[0] === dang ? 'chon' : '', function () { for (var k = 0; k < b.children.length; k++) b.children[k].className = ''; this.className = 'chon'; fn(d[0]); })); }); return b; }
     var mo = nut('Mở phòng', 'chinh', function () {
       mo.disabled = true; tb.textContent = 'Đang tạo mã phòng…';
-      window.MCPhong.moPhong({ deck: window.MCCau.bo(muc, so), quizId: 'me-cung', quizTitle: 'Toán Tổng – Tỉ', courseId: '', courseName: '', chuDe: muc, limitSec: 600 }).then(dongHop, function (e) { mo.disabled = false; tb.textContent = e.message || 'Chưa mở được phòng, thầy cô thử lại nhé.'; });
+      window.MCPhong.moPhong({ deck: window.MCCau.bo(muc, 15), quizId: 'me-cung', quizTitle: 'Toán Tổng – Tỉ', courseId: '', courseName: '', chuDe: muc, limitSec: 600 }).then(dongHop, function (e) { mo.disabled = false; tb.textContent = e.message || 'Chưa mở được phòng, thầy cô thử lại nhé.'; });
     });
-    moHop([el('h2', '', 'Mở phòng cho cả lớp'), el('p', '', 'Mỗi học sinh một chú cáo, cùng chạy trong một mê cung.'), el('h3', '', 'Bài toán Tổng – Tỉ'), day([[1, 'Cơ bản'], [2, 'Khó hơn'], [3, 'Thử thách']], 1, function (v) { muc = v; }), el('h3', '', 'Số rương'), day([[4, '4'], [6, '6'], [8, '8'], [10, '10']], 6, function (v) { so = v; }), tb, mo,
+    moHop([el('h2', '', 'Mở phòng cho cả lớp'), el('p', '', 'Mỗi học sinh một chú cáo, cùng chạy trong một mê cung nhiều đường. Chọn số câu ở sảnh chờ.'), el('h3', '', 'Bài toán Tổng – Tỉ'), day([[1, 'Cơ bản'], [2, 'Khó hơn'], [3, 'Thử thách']], 1, function (v) { muc = v; }), tb, mo,
       el('p', 'nho', 'Muốn dùng đề của lớp: vào Khu học tập → Đấu cả lớp → chọn đề → kiểu chơi "Mê cung bầy cáo".')]);
   }
   function luat() {
     var b = nut('Đã hiểu', 'chinh', function () { dongHop(); });
     moHop([el('h2', '', 'Luật chơi'), el('ul', 'luat',
       el('li', '', 'Chạm vào chỗ muốn đến, cáo tự tìm đường. Trên máy tính dùng phím mũi tên hoặc WASD.'),
-      el('li', '', 'Dừng ở rương vàng để giải toán. Mở hết rương rồi chạy tới cổng ở góc trên bên phải.'),
-      el('li', '', 'Trả lời sai thì sói đuổi trong 5 giây. Bị tóm chỉ mất ' + MAT_KHI_BAT + ' năng lượng, không phải chơi lại từ đầu.'),
+      el('li', '', 'Có nhiều đường tới cổng ở góc trên bên phải, mỗi đường số câu hơn kém nhau 1–2. Rương chắn ngang lối: đã đến thì phải trả lời mới được đi tiếp.'),
+      el('li', '', 'Đường nhiều câu được nhiều điểm hơn một chút. Đường ít câu được bù ' + BU_DIEM + ' điểm mỗi câu khi chơi cả lớp, và cộng ' + BU_GIAY + ' giây mỗi câu khi chơi một mình.'),
+      el('li', '', 'Trả lời sai thì sói đuổi vài giây. Bị tóm chỉ mất ' + MAT_KHI_BAT + ' năng lượng, không phải chơi lại từ đầu.'),
       el('li', '', 'Bí quá thì dùng gợi ý: lời gợi ý, rồi sơ đồ hoặc bớt đáp án, rồi lời giải. Mỗi lần dùng, ống năng lượng tụt xuống.'),
       el('li', '', 'Hồi năng lượng bằng cách trả lời đúng (tự làm đúng ngay được nhiều nhất) và nhặt quả mọng trên đường.'),
       el('li', '', 'Sai ' + SAI_DUOC_GIUP + ' lần ở một rương, Bác Cú sẽ giúp miễn phí.')), b]);
@@ -619,7 +664,7 @@
   var hen = 0; window.addEventListener('resize', function () { clearTimeout(hen); hen = setTimeout(coLai, 120); });
 
   window.MC = {
-    MAU: D.MAU, batDau: batDau, veCao: D.veCao, veMenu: veMenu, moTranh: moTranh, toast: bao, chonMau: chonMau, el: el, nut: nut, them: them, xoa: xoa, hopChu: hopChu, moHop: moHop, dongHop: dongHop, coLai: coLai, toan: toan, tieng: tieng, moAm: moAm,
+    MAU: D.MAU, chonTuyen: chonTuyen, batDau: batDau, veCao: D.veCao, veMenu: veMenu, moTranh: moTranh, toast: bao, chonMau: chonMau, el: el, nut: nut, them: them, xoa: xoa, hopChu: hopChu, moHop: moHop, dongHop: dongHop, coLai: coLai, toan: toan, tieng: tieng, moAm: moAm,
     mauDangChon: function () { return mauChoi; },
     dung: function () { if (S) { S.khoa = true; S.di = []; if (S.soi) hetSoi(); dongHop(); } },
     datBan: function (ds) {

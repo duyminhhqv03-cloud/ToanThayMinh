@@ -2744,7 +2744,7 @@
     window.TTM.store.set(hostStoreKey(quizId), JSON.stringify(data));
   }
 
-  var MAZE_MAX = 12; // số rương tối đa trong Mê cung bầy cáo
+  var MAZE_MAX = 15; // số câu tối đa đưa vào Mê cung bầy cáo
 
   /** Câu dùng được cho Mê cung bầy cáo: trắc nghiệm, trả lời ngắn, không có hình. */
   function mazeQuestions(questions) {
@@ -3057,8 +3057,8 @@
           ? 'Học sinh tự làm theo tốc độ riêng, mỗi em một thứ tự câu. Thầy cô theo dõi từng em và xếp hạng cuối lượt. Chỉ dùng câu trắc nghiệm.'
           : (curGameInfo ? curGameInfo.desc : 'Thầy cô điều khiển, cả lớp trả lời cùng một câu rồi xem đáp án. Có thể chia 3 nhóm ở sảnh chờ.');
         if (isMaze) {
-          modeHint.textContent = 'Mỗi câu là một rương, mỗi em đi theo tốc độ riêng. Dùng '
-            + (mazeDeck.length > MAZE_MAX ? 'ngẫu nhiên ' + MAZE_MAX + ' trong ' : '') + mazeDeck.length + ' câu trắc nghiệm và trả lời ngắn không có hình. Chọn cảnh và thời gian ở sảnh chờ.';
+          modeHint.textContent = 'Mê cung có nhiều đường tới cổng, mỗi đường số câu hơn kém nhau 1–2; rương chắn lối nên đã đến là phải trả lời. Dùng '
+            + (mazeDeck.length > MAZE_MAX ? 'ngẫu nhiên ' + MAZE_MAX + ' trong ' : '') + mazeDeck.length + ' câu trắc nghiệm và trả lời ngắn không có hình. Chọn số câu mỗi em, cảnh và thời gian ở sảnh chờ.';
         }
         var useRoundsNow = hasRounds && !isReview && !isMaze;
         var useSubsetNow = !useRoundsNow && plan && gameMode === plan.gameType && gameMode !== 'review' && Number(plan.useCount) > 0 && Number(plan.useCount) < baseQuestions.length;
